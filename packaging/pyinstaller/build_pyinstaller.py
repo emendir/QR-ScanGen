@@ -1,9 +1,5 @@
-#!/bin/python
-""":"
-# Shell: re-execute this script with Python
-exec python3 "$0" "$@"
-exit 0
-"""
+#!/usr/bin/env python3
+
 
 import sys
 import shutil

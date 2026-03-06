@@ -14,8 +14,9 @@ FLATPAK_BUILD_DIR_AARCH=$SCRIPT_DIR/build-dir-aarch
 FLATPAK_BUILD_DIR_X86=$SCRIPT_DIR/build-dir-x86
 FLATPAK_STATE_DIR=$SCRIPT_DIR/.flatpak-builder
 
+PY_PACKAGE_NAME=$(grep -E '^name\s*=' $PROJECT_DIR/pyproject.toml | sed -E 's/name\s*=\s*"(.*)"/\1/')
 if [ -z $APP_NAME ];then # allow optional overriding variable using declaration above
-  APP_NAME=$(grep -E '^name\s*=' $PROJECT_DIR/pyproject.toml | sed -E 's/name\s*=\s*"(.*)"/\1/')
+  APP_NAME=$PY_PACKAGE_NAME
 fi
 APP_VERSION=$(grep -E '^version\s*=' $PROJECT_DIR/pyproject.toml | sed -E 's/version\s*=\s*"(.*)"/\1/')
 
@@ -36,7 +37,6 @@ fi
 cd $SCRIPT_DIR
 
 # Get App ID from flatpak manifest file name
-# Get App ID from flatpak manifest file name
 shopt -s nullglob
 files=($MANIFEST_DIR/*"$APP_NAME"*.yml)
 (( ${#files[@]} == 1 )) || { echo "❌ Expected exactly one match for *$APP_NAME*.yml, found ${#files[@]}" >&2; exit 1; }
@@ -51,62 +51,80 @@ echo "MANIFEST: $MANIFEST_FILE"
 flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 flatpak install -y --user flathub org.flatpak.Builder
 
-# REQS_AUTO=$SCRIPT_DIR/requirements-auto.txt
-# REQS_MANUAL=$SCRIPT_DIR/requirements-manual.txt
-# REQS_EXCLUSIONS=$SCRIPT_DIR/requirements-exclusions.txt
-# pip install $PROJECT_DIR --force-reinstall
-# # reinstall python packages that are editable installs (needed for listing dependencies)
-# pkgs=$(pipdeptree --packages . -f --warn silence \
-#   | sed 's/^[[:space:]]*//' \
-#   | sort -u \
-#   | grep -v "$APP_NAME" \
-#   | grep -i "@" || true \
-#   | awk '{print $1}')
-# if [ -n "$pkgs" ]; then
-#     echo "$pkgs" | while read -r pkg_name; do
-#         echo "Reinstalling $pkg_name"
-#         pip install --force-reinstall "$pkg_name"
-#     done
-# else
-#     echo "No packages to reinstall."
-# fi
-#
-# if [ -e $MANIFEST_GEN_DIR ];then
-#   rm -rf $MANIFEST_GEN_DIR
-# fi
-# mkdir -p $MANIFEST_GEN_DIR
-# # list all python dependencies recursively with versions
-# pipdeptree --packages $APP_NAME -f --warn silence \
-#   | sed 's/^[[:space:]]*//' \
-#   | sort -u \
-#   | grep -v -i "^$APP_NAME" \
-#   | grep -v "/"  \
-#   | grep -v "Editable" \
-#   | tee $REQS_AUTO
-#
-# ## Filter auto-generated python dependecies using exclusions list
-# if [ -e $REQS_EXCLUSIONS ];then
-#   tmp_file="$(mktemp)"
-#   # Build grep pattern from exclusions (anchored at start of line, before ==)
-#   pattern=$(sed 's/^/^/; s/$/==/' "$REQS_EXCLUSIONS" | paste -sd'|' -)
-#   # If pattern is empty (no exclusions), just copy the file
-#   if [[ -z "$pattern" ]]; then
-#       cp "$REQS_AUTO" "$tmp_file"
-#   else
-#       grep -Ev "$pattern" "$REQS_AUTO" > "$tmp_file"
-#   fi
-#   mv "$tmp_file" "$REQS_AUTO"
-# fi
-#
-# ## Generate Flatpak modules from requirements files
-# PYVER="${PYTHON_VERSION//./}"
-# req2flatpak --requirements-file $REQS_AUTO --target-platforms $PYVER-x86_64 $PYVER-aarch64 -o $MANIFEST_GEN_DIR/python3-modules-auto.yml
-# if [ -e $SCRIPT_DIR/requirements-manual.txt ];then
-#   req2flatpak --requirements-file $SCRIPT_DIR/requirements-manual.txt --target-platforms $PYVER-x86_64 $PYVER-aarch64 -o $MANIFEST_GEN_DIR/python3-modules-manual.yml
-#
-#   # Patch python module builds for packages that should ignore system installs
-#   sed -i 's/pip3 install /pip3 install --ignore-installed /' $MANIFEST_GEN_DIR/python3-modules-manual.yml
-# fi
+REQS_AUTO=$SCRIPT_DIR/requirements-auto.txt
+REQS_MANUAL=$SCRIPT_DIR/requirements-manual.txt
+REQS_EXCLUSIONS=$SCRIPT_DIR/requirements-exclusions.txt
+pip install $PROJECT_DIR --force-reinstall
+# reinstall python packages that are editable installs (needed for listing dependencies)
+pkgs=$(pipdeptree --packages $PY_PACKAGE_NAME -f --warn silence \
+  | sed 's/^[[:space:]]*//' \
+  | sort -u \
+  | grep -v "$PY_PACKAGE_NAME" \
+  | grep -i "@" || true \
+  | awk '{print $1}')
+if [ -n "$pkgs" ]; then
+    echo "$pkgs" | while read -r pkg_name; do
+        echo "Reinstalling $pkg_name"
+        pip install --force-reinstall "$pkg_name"
+    done
+else
+    echo "No packages to reinstall."
+fi
+
+if [ -e $MANIFEST_GEN_DIR ];then
+  rm -rf $MANIFEST_GEN_DIR
+fi
+mkdir -p $MANIFEST_GEN_DIR
+# list all python dependencies recursively with versions
+pipdeptree --packages $PY_PACKAGE_NAME -f --warn silence \
+  | sed 's/^[[:space:]]*//' \
+  | sort -u \
+  | grep -v -i "^$PY_PACKAGE_NAME" \
+  | grep -v "/"  \
+  | grep -v "Editable" \
+  | tee $REQS_AUTO
+
+## Filter auto-generated python dependencies using exclusions list
+if [ -e "$REQS_EXCLUSIONS" ]; then
+  tmp_file="$(mktemp)"
+  # Normalize exclusions: strip version part if present (keep only package name)
+  exclusions=$(sed -E 's/[[:space:]]*#.*//; s/[[:space:]]*$//; /^$/d; s/==.*$//' "$REQS_EXCLUSIONS")
+  # Build grep pattern from exclusions (anchor to start of line, match until ==)
+  if [[ -n "$exclusions" ]]; then
+    pattern=$(printf '%s\n' $exclusions | sed 's/^/^/; s/$/==/' | paste -sd'|' -)
+    grep -Ev "$pattern" "$REQS_AUTO" > "$tmp_file"
+  else
+    # No exclusions, just copy
+    cp "$REQS_AUTO" "$tmp_file"
+  fi
+  mv "$tmp_file" "$REQS_AUTO"
+fi
+
+## Filter auto-generated python dependencies using exclusions list
+if [ -e "$REQS_MANUAL" ]; then
+  tmp_file="$(mktemp)"
+  # Normalize exclusions: strip version part if present (keep only package name)
+  exclusions=$(sed -E 's/[[:space:]]*#.*//; s/[[:space:]]*$//; /^$/d; s/==.*$//' "$REQS_MANUAL")
+  # Build grep pattern from exclusions (anchor to start of line, match until ==)
+  if [[ -n "$exclusions" ]]; then
+    pattern=$(printf '%s\n' $exclusions | sed 's/^/^/; s/$/==/' | paste -sd'|' -)
+    grep -Ev "$pattern" "$REQS_AUTO" > "$tmp_file"
+  else
+    # No exclusions, just copy
+    cp "$REQS_AUTO" "$tmp_file"
+  fi
+  mv "$tmp_file" "$REQS_AUTO"
+fi
+
+## Generate Flatpak modules from requirements files
+PYVER="${PYTHON_VERSION//./}"
+req2flatpak --requirements-file $REQS_AUTO --target-platforms $PYVER-x86_64 $PYVER-aarch64 -o $MANIFEST_GEN_DIR/python3-modules-auto.yml
+if [ -e $SCRIPT_DIR/requirements-manual.txt ];then
+  req2flatpak --requirements-file $SCRIPT_DIR/requirements-manual.txt --target-platforms $PYVER-x86_64 $PYVER-aarch64 -o $MANIFEST_GEN_DIR/python3-modules-manual.yml
+
+  # Patch python module builds for packages that should ignore system installs
+  sed -i 's/pip3 install /pip3 install --ignore-installed /' $MANIFEST_GEN_DIR/python3-modules-manual.yml
+fi
 
 
 cd $PROJECT_DIR
@@ -123,6 +141,9 @@ flatpak run --command=flatpak-builder-lint org.flatpak.Builder appstream "${MANI
 
 
 cd $SCRIPT_DIR
+
+
+
 # x86_64 build
 flatpak run org.flatpak.Builder \
   --arch=x86_64 \
@@ -141,23 +162,21 @@ flatpak build-bundle $FLATPAK_REPO_DIR $DIST_DIR/${APP_NAME}_v${APP_VERSION}_lin
 # run linter
 flatpak run --command=flatpak-builder-lint org.flatpak.Builder builddir $FLATPAK_BUILD_DIR_X86
 
-
-# # aarch64 build
-# flatpak run org.flatpak.Builder \
-#   --arch=aarch64 \
-#   --force-clean --ccache \
-#   --user --install \
-#   --install-deps-from=flathub \
-#   --mirror-screenshots-url=https://dl.flathub.org/media/ \
-#   --repo=$FLATPAK_REPO_DIR \
-#   --state-dir=$FLATPAK_STATE_DIR \
-#   $FLATPAK_BUILD_DIR_AARCH \
-#   $MANIFEST_FILE  # \
-#   # --sandbox 
-# flatpak build-export $FLATPAK_REPO_DIR $FLATPAK_BUILD_DIR_AARCH
-#
-# # bundle for aarch64
-# flatpak build-bundle $FLATPAK_REPO_DIR $DIST_DIR/${APP_NAME}_v${APP_VERSION}_linux_aarch64.flatpak $APP_ID --arch=aarch64
+# aarch64 build
+flatpak run org.flatpak.Builder \
+  --arch=aarch64 \
+  --force-clean --ccache \
+  --user --install \
+  --install-deps-from=flathub \
+  --mirror-screenshots-url=https://dl.flathub.org/media/ \
+  --repo=$FLATPAK_REPO_DIR \
+  --state-dir=$FLATPAK_STATE_DIR \
+  $FLATPAK_BUILD_DIR_AARCH \
+  $MANIFEST_FILE  # \
+  # --sandbox 
+flatpak build-export $FLATPAK_REPO_DIR $FLATPAK_BUILD_DIR_AARCH
+# bundle for aarch64
+flatpak build-bundle $FLATPAK_REPO_DIR $DIST_DIR/${APP_NAME}_v${APP_VERSION}_linux_aarch64.flatpak $APP_ID --arch=aarch64
 # run linter
 flatpak run --command=flatpak-builder-lint org.flatpak.Builder builddir $FLATPAK_BUILD_DIR_AARCH
 
