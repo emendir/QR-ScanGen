@@ -126,22 +126,17 @@ class ScanGen(QMainWindow, Ui_MainWindow):
             return
         self.update_qr_code()
         self.text_txbx.setFixedHeight(self.height() // 6)
+
         if self.width() < self.height() - 10:
             frame_width = int(self.images_frm.width()) - 60
             self.left_frm.setFixedWidth(frame_width)
+            self.qr_code_frm.setFixedHeight(int(self.height() / 3))
             # portrait layout
             self.layed_out_vertically = True
             if not self.right_frm_lyt.isEmpty():
                 self.right_frm_lyt.removeWidget(self.qr_code_frm)
                 self.left_frm_lyt.insertWidget(0, self.qr_code_frm)
                 self.right_frm.setVisible(False)
-            self.scanner_video_lbl.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-            self.qr_code_lbl.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-            if self.qr_code_width:
-                margin = max(
-                    4, int((self.qr_code_lbl.width() - self.qr_code_width) / 2) - 4
-                )
-                self.save_qr_lyt.setContentsMargins(margin, 0, margin, 0)
         elif self.width() > self.height() + 10:
             # landscape layout
             frame_width = int(self.images_frm.width() / 2) - 30
@@ -152,19 +147,16 @@ class ScanGen(QMainWindow, Ui_MainWindow):
                 self.left_frm_lyt.removeWidget(self.qr_code_frm)
                 self.right_frm_lyt.addWidget(self.qr_code_frm)
                 self.right_frm.setVisible(True)
-            self.scanner_video_lbl.setAlignment(
-                QtCore.Qt.AlignmentFlag.AlignLeft
-                | QtCore.Qt.AlignmentFlag.AlignTop
-                | QtCore.Qt.AlignmentFlag.AlignTrailing
-            )
-            self.qr_code_lbl.setAlignment(
-                QtCore.Qt.AlignmentFlag.AlignRight
-                | QtCore.Qt.AlignmentFlag.AlignTop
-                | QtCore.Qt.AlignmentFlag.AlignTrailing
-            )
-            if self.qr_code_width:
-                margin = max(8, int(self.qr_code_lbl.width() - self.qr_code_width) - 8)
-                self.save_qr_lyt.setContentsMargins(margin, 0, 0, 0)
+            self.qr_code_frm.setFixedHeight(int(self.right_frm.height() - 10))
+
+        qr_code_width = (
+            min(self.qr_code_inner_frm.width(), self.qr_code_inner_frm.height()) - 10
+        )
+        self.qr_crop_frm.setFixedWidth(qr_code_width)
+        self.qr_crop_frm.setFixedHeight(qr_code_width)
+        self.qr_code_lbl.setFixedWidth = qr_code_width
+        self.qr_code_lbl.setFixedHeight(qr_code_width)
+        self.save_qr_btn.setFixedWidth(qr_code_width)
 
     def sig_update_qr_code(self):
         self.update_qr_code()
@@ -375,7 +367,7 @@ class ScanGen(QMainWindow, Ui_MainWindow):
             version=1,
             error_correction=qrcode.constants.ERROR_CORRECT_L,
             box_size=3,
-            border=4,  # number of pixels is  this * box_size
+            border=5,  # number of pixels is  this * box_size
         )
         qr.add_data(text)  # give QRCode object our text to encode
         qr.make(fit=True)  # generate QR code from our text
@@ -383,8 +375,8 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         if self.camera_initialised.is_set():
             desired_height = (
                 min(
-                    self.qr_code_lbl.height(),
-                    self.qr_code_lbl.width(),
+                    self.qr_code_inner_frm.height(),
+                    self.qr_code_inner_frm.width(),
                 )
                 - 2
             )
@@ -393,7 +385,9 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         # get the number of squares along an edge of the QR code
         qr_height_squares = len(qr.get_matrix())
         # calculate how many pixels should be used to display one square of the QR code
-        qr.box_size = max(1, int((desired_height) / (qr_height_squares + qr.border)))
+        qr.box_size = max(1, int((desired_height) / (qr_height_squares))) + 1
+        # diff = desired_height - (qr_height_squares) * qr.box_size
+        # qr.border += int(diff / qr.box_size)
         return qr.make_image()  # generate and return QR code image
 
     def save_qr_file(self, eventargs):
