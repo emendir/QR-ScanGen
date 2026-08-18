@@ -1,7 +1,7 @@
-- connect to WIFI for all linux distros
-- some sort of user guidance to make it obvious how to save QR-code image to file
-- fix binary build for windows
-
+- [ ] load image
+- [ ] saving image: same resolution regardless of size on screen
+- [ ] fix file save not working on flatpak
+- [ ] fix binary build for windows
 
 ## ReadMe
 

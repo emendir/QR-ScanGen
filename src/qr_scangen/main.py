@@ -92,6 +92,7 @@ class ScanGen(QMainWindow, Ui_MainWindow):
     ):
         self.testing_camera_ports = Lock()
         self.text_lock = Lock()
+        self.qr_code_width = 0
 
         super(ScanGen, self).__init__()
         self.setupUi(self)
@@ -103,11 +104,12 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         self.layed_out_vertically = False
         self.camera_initialised = Event()
         self.update_text_sig.connect(self.update_text)
-        self.update_qr_code_sig.connect(self.update_qr_code)
+        self.update_qr_code_sig.connect(self.sig_update_qr_code)
         self.search_for_cameras_sig.connect(self.search_for_cameras)
         self.update_camera_list_sig.connect(self.udpate_camera_list)
         self.text_txbx.textChanged.connect(self.text_changed)
         self.qr_code_lbl.mousePressEvent = self.save_qr_file
+        self.save_qr_btn.clicked.connect(self.save_qr_file)
 
         Thread(target=self.run_scanner, args=()).start()
         # self.search_for_cameras_sig.emit()
@@ -120,21 +122,36 @@ class ScanGen(QMainWindow, Ui_MainWindow):
                 self.update_qr_code_sig.emit()
 
     def resizeEvent(self, _=None):
+        if self.closing:
+            return
         self.update_qr_code()
         self.text_txbx.setFixedHeight(self.height() // 6)
-        if self.width() < self.height() and not self.right_frame_lyt.isEmpty():
+        if self.width() < self.height() - 10:
+            frame_width = int(self.images_frm.width()) - 60
+            self.left_frm.setFixedWidth(frame_width)
+            # portrait layout
             self.layed_out_vertically = True
-            self.right_frame_lyt.removeWidget(self.qr_code_lbl)
-            self.cam_frm_lyt.insertWidget(0, self.qr_code_lbl)
+            if not self.right_frm_lyt.isEmpty():
+                self.right_frm_lyt.removeWidget(self.qr_code_frm)
+                self.left_frm_lyt.insertWidget(0, self.qr_code_frm)
+                self.right_frm.setVisible(False)
             self.scanner_video_lbl.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
             self.qr_code_lbl.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-            # self.right_frame_lyt.setVisible(False)
-            self.images_frm_lyt.removeWidget(self.available_cams_frame)
-        elif self.width() > self.height() and self.right_frame_lyt.isEmpty():
+            if self.qr_code_width:
+                margin = max(
+                    4, int((self.qr_code_lbl.width() - self.qr_code_width) / 2) - 4
+                )
+                self.save_qr_lyt.setContentsMargins(margin, 0, margin, 0)
+        elif self.width() > self.height() + 10:
+            # landscape layout
+            frame_width = int(self.images_frm.width() / 2) - 30
+            self.left_frm.setFixedWidth(frame_width)
+            self.right_frm.setFixedWidth(frame_width)
             self.layed_out_vertically = False
-            self.cam_frm_lyt.removeWidget(self.qr_code_lbl)
-            self.right_frame_lyt.addWidget(self.qr_code_lbl)
-            self.images_frm_lyt.addWidget(self.available_cams_frame)
+            if self.right_frm_lyt.isEmpty():
+                self.left_frm_lyt.removeWidget(self.qr_code_frm)
+                self.right_frm_lyt.addWidget(self.qr_code_frm)
+                self.right_frm.setVisible(True)
             self.scanner_video_lbl.setAlignment(
                 QtCore.Qt.AlignmentFlag.AlignLeft
                 | QtCore.Qt.AlignmentFlag.AlignTop
@@ -145,13 +162,19 @@ class ScanGen(QMainWindow, Ui_MainWindow):
                 | QtCore.Qt.AlignmentFlag.AlignTop
                 | QtCore.Qt.AlignmentFlag.AlignTrailing
             )
+            if self.qr_code_width:
+                margin = max(8, int(self.qr_code_lbl.width() - self.qr_code_width) - 8)
+                self.save_qr_lyt.setContentsMargins(margin, 0, 0, 0)
 
-            # self.right_frame_lyt.setVisible(True)
+    def sig_update_qr_code(self):
+        self.update_qr_code()
+        self.resizeEvent()
 
     def update_qr_code(self):
         qr_code = self.generate_qr_code(self.data)
 
         image = ImageQt((qr_code.get_image()))
+        self.qr_code_width = image.width()
         self.qr_code_lbl.setPixmap(QtGui.QPixmap.fromImage(image))
 
     def update_text(self):
@@ -168,6 +191,7 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         # if there are more than 5 non working ports stop the testing.
         dev_port = 0
         while len(non_working_ports) < 6:
+            self.update_qr_code_sig.emit()  # force resize window on startup
             if self.current_camera_info and dev_port == self.current_camera_info.port:
                 available_cameras.append(self.current_camera_info)
             else:
@@ -234,7 +258,7 @@ class ScanGen(QMainWindow, Ui_MainWindow):
             ):
                 radio_button.setChecked(True)
             radio_button.clicked.connect(self.change_camera)
-            self.cam_frm_lyt.addWidget(radio_button)
+            self.left_frm_lyt.addWidget(radio_button)
             self.radio_buttons.append(radio_button)
 
     def run_scanner(self):
@@ -359,8 +383,8 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         if self.camera_initialised.is_set():
             desired_height = (
                 min(
-                    self.available_cams_frame.height(),
-                    self.available_cams_frame.width(),
+                    self.qr_code_lbl.height(),
+                    self.qr_code_lbl.width(),
                 )
                 - 2
             )
@@ -369,7 +393,7 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         # get the number of squares along an edge of the QR code
         qr_height_squares = len(qr.get_matrix())
         # calculate how many pixels should be used to display one square of the QR code
-        qr.box_size = int((desired_height) / (qr_height_squares + qr.border))
+        qr.box_size = max(1, int((desired_height) / (qr_height_squares + qr.border)))
         return qr.make_image()  # generate and return QR code image
 
     def save_qr_file(self, eventargs):
