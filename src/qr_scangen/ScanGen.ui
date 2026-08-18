@@ -59,6 +59,16 @@
            </widget>
           </item>
           <item>
+           <widget class="QCheckBox" name="enable_scanner_chckbx">
+            <property name="text">
+             <string>Enable Scanner</string>
+            </property>
+            <property name="checked">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+          <item>
            <widget class="QLabel" name="label">
             <property name="enabled">
              <bool>true</bool>
@@ -84,7 +94,7 @@
         </widget>
        </item>
        <item>
-        <widget class="QFrame" name="right_frame">
+        <widget class="QFrame" name="available_cams_frame">
          <property name="frameShape">
           <enum>QFrame::NoFrame</enum>
          </property>
@@ -156,7 +166,7 @@
      <x>0</x>
      <y>0</y>
      <width>800</width>
-     <height>31</height>
+     <height>21</height>
     </rect>
    </property>
   </widget>

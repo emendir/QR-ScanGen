@@ -1,5 +1,6 @@
 from .wifi_utils import connect_to_wifi_dbus, connect_to_wifi_pywifi
 import sys
+from time import sleep
 from threading import Event, Lock
 from PyQt6 import QtCore, QtGui, QtWidgets
 import subprocess
@@ -10,7 +11,7 @@ import qrcode
 from threading import Thread
 from PIL import Image
 from PyQt6 import QtGui, QtCore, QtWidgets
-from PyQt6.QtWidgets import QMainWindow, QApplication
+from PyQt6.QtWidgets import QMainWindow, QApplication, QRadioButton
 from PyQt6.uic import loadUiType
 from PyQt6.QtGui import QPixmap
 import cv2
@@ -28,6 +29,20 @@ from pyzbar.pyzbar import decode
 
 if __file__ and os.path.exists(__file__):
     os.chdir(os.path.dirname(__file__))
+
+
+from dataclasses import dataclass
+
+
+@dataclass
+class CameraInfo:
+    """Structure to store info about a camera."""
+
+    port: int
+    name: str
+    width: int
+    height: int
+    fps: int
 
 
 def qr_decoder(image):
@@ -68,13 +83,16 @@ class ScanGen(QMainWindow, Ui_MainWindow):
     search_for_cameras_sig = pyqtSignal()
     update_camera_list_sig = pyqtSignal(list)
 
-    current_camera_info = None
-    radio_buttons = []
+    current_camera_info: CameraInfo | None = None
+    radio_buttons: list[QRadioButton] = []
     closing = False
 
     def __init__(
         self,
     ):
+        self.testing_camera_ports = Lock()
+        self.text_lock = Lock()
+
         super(ScanGen, self).__init__()
         self.setupUi(self)
         bundle_dir = getattr(
@@ -90,7 +108,6 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         self.update_camera_list_sig.connect(self.udpate_camera_list)
         self.text_txbx.textChanged.connect(self.text_changed)
         self.qr_code_lbl.mousePressEvent = self.save_qr_file
-        self.text_lock = Lock()
 
         Thread(target=self.run_scanner, args=()).start()
         # self.search_for_cameras_sig.emit()
@@ -112,12 +129,12 @@ class ScanGen(QMainWindow, Ui_MainWindow):
             self.scanner_video_lbl.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
             self.qr_code_lbl.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
             # self.right_frame_lyt.setVisible(False)
-            self.images_frm_lyt.removeWidget(self.right_frame)
+            self.images_frm_lyt.removeWidget(self.available_cams_frame)
         elif self.width() > self.height() and self.right_frame_lyt.isEmpty():
             self.layed_out_vertically = False
             self.cam_frm_lyt.removeWidget(self.qr_code_lbl)
             self.right_frame_lyt.addWidget(self.qr_code_lbl)
-            self.images_frm_lyt.addWidget(self.right_frame)
+            self.images_frm_lyt.addWidget(self.available_cams_frame)
             self.scanner_video_lbl.setAlignment(
                 QtCore.Qt.AlignmentFlag.AlignLeft
                 | QtCore.Qt.AlignmentFlag.AlignTop
@@ -140,21 +157,18 @@ class ScanGen(QMainWindow, Ui_MainWindow):
     def update_text(self):
         self.text_txbx.setPlainText(self.data)
 
-    def list_camera_ports(self):
+    def list_camera_ports(self) -> list[CameraInfo]:
         """
         Test the ports and returns a tuple with the available ports and the ones that are working.
         """
-        non_working_ports = []
-        available_cameras = []
+        non_working_ports: list[int] = []
+        available_cameras: list[CameraInfo] = []
 
         # iterate through ports starting at 0.
         # if there are more than 5 non working ports stop the testing.
         dev_port = 0
         while len(non_working_ports) < 6:
-            if (
-                self.current_camera_info
-                and dev_port == self.current_camera_info["port"]
-            ):
+            if self.current_camera_info and dev_port == self.current_camera_info.port:
                 available_cameras.append(self.current_camera_info)
             else:
                 camera = cv2.VideoCapture(dev_port)
@@ -168,13 +182,13 @@ class ScanGen(QMainWindow, Ui_MainWindow):
                         fps = camera.get(cv2.CAP_PROP_FPS)
                         camera_name = get_camera_name(dev_port)
 
-                        camera_info = {
-                            "port": dev_port,
-                            "name": camera_name,
-                            "width": width,
-                            "height": height,
-                            "fps": fps,
-                        }
+                        camera_info = CameraInfo(
+                            port=dev_port,
+                            name=camera_name,
+                            width=width,
+                            height=height,
+                            fps=fps,
+                        )
                         available_cameras.append(camera_info)
 
                 else:
@@ -189,32 +203,35 @@ class ScanGen(QMainWindow, Ui_MainWindow):
 
     def change_camera(self, e):
         self.current_camera_info = self.sender().camera_info
-
-    testing_camera_ports = False
+        self.enable_scanner_chckbx.setChecked(True)
 
     def search_for_cameras(self):
-        if self.testing_camera_ports:
+        if self.testing_camera_ports.locked():
             return
-        self.testing_camera_ports = True
 
         def _search_for_cameras():
-            working_cameras = self.list_camera_ports()
-            self.update_camera_list_sig.emit(working_cameras)
-            self.testing_camera_ports = False
+            if self.testing_camera_ports.locked():
+                return
+            with self.testing_camera_ports:
+                working_cameras = self.list_camera_ports()
+                self.update_camera_list_sig.emit(working_cameras)
 
         Thread(target=_search_for_cameras, args=()).start()
 
-    def udpate_camera_list(self, working_cameras: list):
+    def udpate_camera_list(self, working_cameras: list[CameraInfo]):
         for radio_button in self.radio_buttons:
             try:
                 radio_button.deleteLater()
             except:
                 pass
         for cam_info in working_cameras:
-            label = f"{cam_info['port']} {cam_info['name']}"
-            radio_button = QtWidgets.QRadioButton(label, self.right_frame)
+            label = f"{cam_info.port} {cam_info.name}"
+            radio_button = QRadioButton(label, self.available_cams_frame)
             radio_button.camera_info = cam_info
-            if cam_info["port"] == self.current_camera_info["port"]:
+            if (
+                self.current_camera_info
+                and cam_info.port == self.current_camera_info.port
+            ):
                 radio_button.setChecked(True)
             radio_button.clicked.connect(self.change_camera)
             self.cam_frm_lyt.addWidget(radio_button)
@@ -225,24 +242,25 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         while True:
             if self.closing:
                 return
+            if not self.enable_scanner_chckbx.isChecked():
+                self.scanner_video_lbl.clear()
+                sleep(0.1)
+                continue
             self.search_for_cameras_sig.emit()
             while self.current_camera_info is None:
                 time.sleep(1)
                 print("Waiting for cameras...")
                 self.search_for_cameras_sig.emit()
-            current_camera_port = copy.deepcopy(self.current_camera_info["port"])
+            print(f"Got camera: {self.current_camera_info.port}")
+            current_camera_port = copy.deepcopy(self.current_camera_info.port)
             cap = cv2.VideoCapture(current_camera_port)
 
             try:
-                while True:
-                    if self.closing:
-                        cap.release()
-
-                        return
-                    if current_camera_port != self.current_camera_info["port"]:
-                        cap.release()
-
-                        break
+                while (
+                    not self.closing
+                    and current_camera_port == self.current_camera_info.port
+                    and self.enable_scanner_chckbx.isChecked()
+                ):
                     ret, frame = cap.read()
                     result = qr_decoder(frame)
                     if result is not None:
@@ -254,12 +272,12 @@ class ScanGen(QMainWindow, Ui_MainWindow):
                                 self.update_text_sig.emit()
                                 self.update_qr_code_sig.emit()
                                 Thread(target=self.run_qr_actions, args=()).start()
-                    self.camera_image = convert_cv_qt(
+                    camera_image = convert_cv_qt(
                         frame,
                         self.scanner_video_lbl.width() - 5,
                         self.scanner_video_lbl.height() - 5,
                     )
-                    self.scanner_video_lbl.setPixmap(self.camera_image)
+                    self.scanner_video_lbl.setPixmap(camera_image)
                     if not self.camera_initialised.is_set():
                         self.camera_initialised.set()
                         self.resizeEvent()
@@ -271,8 +289,10 @@ class ScanGen(QMainWindow, Ui_MainWindow):
                     #     break
             except Exception as error:
                 print(error)
-                print(f"Error working with camera {self.current_camera_info['port']}")
-                cap.release()
+                if self.current_camera_info:
+                    print(f"Error working with camera {self.current_camera_info.port}")
+                else:
+                    print("Error while camera off.")
 
                 self.scanner_video_lbl.clear()
                 self.current_camera_info = None
@@ -281,6 +301,10 @@ class ScanGen(QMainWindow, Ui_MainWindow):
                 #     time.sleep(0.1)
 
                 # self.search_for_cameras()
+            finally:
+                cap.release()
+            if self.closing:
+                return
 
     def run_qr_actions(self):
         # COPY
@@ -334,7 +358,11 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         # we would like our QR code to be about as high as the camera image displayed
         if self.camera_initialised.is_set():
             desired_height = (
-                min(self.right_frame.height(), self.right_frame.width()) - 2
+                min(
+                    self.available_cams_frame.height(),
+                    self.available_cams_frame.width(),
+                )
+                - 2
             )
         else:
             desired_height = 300
