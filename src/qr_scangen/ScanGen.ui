@@ -104,14 +104,14 @@
               <number>0</number>
              </property>
              <item>
-              <widget class="QPushButton" name="pushButton">
+              <widget class="QPushButton" name="load_qr_btn">
                <property name="text">
                 <string>Load File</string>
                </property>
               </widget>
              </item>
              <item>
-              <widget class="QLineEdit" name="lineEdit"/>
+              <widget class="QLineEdit" name="loaded_qr_file_lndt"/>
              </item>
             </layout>
            </widget>

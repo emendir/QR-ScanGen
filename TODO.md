@@ -1,8 +1,3 @@
-- [ ] load image
-- [ ] saving image: same resolution regardless of size on screen
-- [ ] fix file save not working on flatpak
+- [ ] fix file save not working properly on flatpak Ubuntu 26.04
 - [ ] fix binary build for windows
-
-## ReadMe
-
-- installtion: pip and flatpak
+- [ ] update flatpak packaging

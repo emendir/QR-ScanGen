@@ -1,4 +1,5 @@
 from .wifi_utils import connect_to_wifi_dbus, connect_to_wifi_pywifi
+from PIL import UnidentifiedImageError
 import sys
 from time import sleep
 from threading import Event, Lock
@@ -26,12 +27,20 @@ from .clipboard import copy_to_clipboard
 
 from pyzbar.pyzbar import decode
 
+from PyQt6.QtWidgets import QFileDialog, QMessageBox
+from PyQt6.QtGui import QImageReader
+from PIL import Image
+from pyzbar.pyzbar import decode
+import io
 
 if __file__ and os.path.exists(__file__):
     os.chdir(os.path.dirname(__file__))
 
 
 from dataclasses import dataclass
+from PyQt6.QtWidgets import QFileDialog, QMessageBox
+from PyQt6.QtGui import QImageReader
+import io
 
 
 @dataclass
@@ -110,14 +119,16 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         self.text_txbx.textChanged.connect(self.text_changed)
         self.qr_code_lbl.mousePressEvent = self.save_qr_file
         self.save_qr_btn.clicked.connect(self.save_qr_file)
+        self.load_qr_btn.clicked.connect(self.ask_load_qr_file)
+        self.loaded_qr_file_lndt.textChanged.connect(self.on_qr_file_edit)
 
         Thread(target=self.run_scanner, args=()).start()
         # self.search_for_cameras_sig.emit()
         print("ready")
 
     def text_changed(self, _=None):
-        with self.text_lock:
-            if self.text_txbx.toPlainText() != self.data:
+        if self.text_txbx.toPlainText() != self.data:
+            with self.text_lock:
                 self.data = self.text_txbx.toPlainText()
                 self.update_qr_code_sig.emit()
 
@@ -390,17 +401,111 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         # qr.border += int(diff / qr.box_size)
         return qr.make_image()  # generate and return QR code image
 
+    def ask_load_qr_file(self, eventargs):
+        # Build the filter from the image formats supported by Qt.
+        formats = [
+            bytes(fmt).decode("ascii").lower()
+            for fmt in QImageReader.supportedImageFormats()
+        ]
+
+        extensions = " ".join(f"*.{fmt}" for fmt in formats)
+
+        filepath, _ = QFileDialog.getOpenFileName(
+            parent=self,
+            caption="Open QR Code Image",
+            directory="",
+            filter=f"Images ({extensions});;All Files (*)",
+        )
+
+        if not filepath:
+            return
+        self.load_qr_file(filepath)
+
+    def on_qr_file_edit(self, eventargs):
+        if not self.text_lock.locked():
+            self.load_qr_file(self.loaded_qr_file_lndt.text())
+
+    def load_qr_file(self, filepath: str):
+        if not (filepath and os.path.exists(filepath)):
+            return
+
+        self.enable_scanner_chckbx.setChecked(False)
+
+        try:
+            with Image.open(filepath) as image:
+                # Convert formats/modes such as RGBA, palette, grayscale, etc.
+                # into something pyzbar can reliably consume.
+                image = image.convert("RGB")
+
+                results = decode(image)
+
+                qr_result = next(
+                    (obj for obj in results if obj.type == "QRCODE"),
+                    None,
+                )
+
+                if qr_result is None:
+                    QMessageBox.information(
+                        self,
+                        "QR Code",
+                        "No QR code was found in the selected image.",
+                    )
+                    return
+
+                data = qr_result.data.decode(
+                    "utf-8",
+                    errors="replace",
+                )
+
+        except (UnidentifiedImageError, OSError) as exc:
+            QMessageBox.warning(
+                self,
+                "Unable to Read Image",
+                f"The selected file could not be opened as an image:\n\n{exc}",
+            )
+            return
+
+        except Exception as exc:
+            QMessageBox.warning(
+                self,
+                "QR Code Error",
+                f"The QR code could not be decoded:\n\n{exc}",
+            )
+            return
+        print("Loaded QR from Image File!")
+
+        with self.text_lock:
+            if data != self.data:
+                self.data = data
+                self.update_text_sig.emit()
+                self.update_qr_code_sig.emit()
+                Thread(target=self.run_qr_actions, args=()).start()
+            self.loaded_qr_file_lndt.setText(filepath)
+
     def save_qr_file(self, eventargs):
         """Saves the currently displayed QR-Code to a file,
         after opening a file dialog asking the user for the file path"""
+        qr = qrcode.QRCode(
+            version=1,
+            error_correction=qrcode.constants.ERROR_CORRECT_L,
+            box_size=10,
+            border=5,  # number of pixels is  this * box_size
+        )
+        qr.add_data(self.data)  # give QRCode object our text to encode
+        qr.make(fit=True)  # generate QR code from our text
+        image = qr.make_image()  # generate and return QR code image
+
         filepath, ok = QFileDialog.getSaveFileName(
-            self, "Save QR Code", "", ("Images (*.png)")
+            parent=self,
+            caption="Save QR Code",
+            directory="",
+            filter=("Images (*.png)"),
         )
         if filepath:
             if filepath[-4:].lower() != ".png":
                 print(filepath[-4:].lower())
                 filepath += ".png"
-            self.qr_code_lbl.pixmap().save(filepath)
+            image.save(filepath)
 
     def closeEvent(self, event):
         self.closing = True
