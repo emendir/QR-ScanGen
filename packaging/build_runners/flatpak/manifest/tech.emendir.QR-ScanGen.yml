@@ -5,6 +5,7 @@ sdk: org.kde.Sdk
 base: com.riverbankcomputing.PyQt.BaseApp
 base-version: "6.11"
 command: qr-scangen
+rename-icon: Icon
 finish-args:
   - --socket=wayland
   - --socket=fallback-x11
@@ -49,10 +50,10 @@ modules:
     buildsystem: simple
     build-commands:
       - pip3 install --no-build-isolation --prefix=/app --no-deps .
-      - install -D packaging/share/${FLATPAK_ID}.desktop -t /app/share/applications/
-      - install -D packaging/flatpak/manifest/${FLATPAK_ID}.metainfo.xml -t /app/share/metainfo/
+      - install -D packaging/build_runners/share/${FLATPAK_ID}.desktop -t /app/share/applications/
+      - install -D packaging/build_runners/flatpak/manifest/${FLATPAK_ID}.metainfo.xml -t /app/share/metainfo/
       - install -D src/qr_scangen/Icon.svg -t /app/share/icons/hicolor/scalable/apps/
     sources:
       - type: git
         url: https://github.com/emendir/QR-ScanGen
-        tag: v1.4.2
+        tag: v2.0.1

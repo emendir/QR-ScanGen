@@ -23,7 +23,6 @@ import os
 import pyperclip
 import webbrowser
 import platform
-from .clipboard import copy_to_clipboard
 
 from pyzbar.pyzbar import decode
 
@@ -96,9 +95,8 @@ class ScanGen(QMainWindow, Ui_MainWindow):
     radio_buttons: list[QRadioButton] = []
     closing = False
 
-    def __init__(
-        self,
-    ):
+    def __init__(self, app: QApplication):
+        self.qapplication = app
         self.testing_camera_ports = Lock()
         self.text_lock = Lock()
         self.qr_code_width = 0
@@ -131,6 +129,9 @@ class ScanGen(QMainWindow, Ui_MainWindow):
             with self.text_lock:
                 self.data = self.text_txbx.toPlainText()
                 self.update_qr_code_sig.emit()
+
+    def copy_to_clipboard(self, text: str):
+        self.qapplication.clipboard().setText(text)
 
     def resizeEvent(self, _=None):
         if self.closing:
@@ -337,7 +338,7 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         # COPY
         try:
             # pyperclip.copy(self.data)
-            copy_to_clipboard(self.data)
+            self.copy_to_clipboard(self.data)
         except Exception as e:
             print(e)
 
@@ -537,7 +538,7 @@ def get_camera_name(camera_index):
 
 def main():
     app = QApplication(sys.argv)
-    main = ScanGen()
+    main = ScanGen(app)
     main.show()
     sys.exit(app.exec())
 

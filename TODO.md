@@ -1,3 +1,2 @@
-- [ ] fix file save not working properly on flatpak Ubuntu 26.04
+- [ ] debug file save not working properly on flatpak Ubuntu 26.04
 - [ ] fix binary build for windows
-- [ ] update flatpak packaging
