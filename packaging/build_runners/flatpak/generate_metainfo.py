@@ -67,7 +67,9 @@ def generate_metainfo(pyproject_path: str, app_id: str, output_path):
     donate = project.get("urls", {}).get("Donate", "")
     issues = project.get("urls", {}).get("Issues", "")
     authors = project.get("authors", [])
-    license = project.get("license.text", "")
+    _license = project.get("license", "")
+    if isinstance(_license, dict):
+        license = _license.get("text")
     author_name = authors[0]["name"] if authors else "Unknown Developer"
     author_id = authors[0]["email"].split("@")[-1] if authors else "Unknown Developer"
 
