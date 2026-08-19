@@ -30,7 +30,7 @@ I maintain packages for:
 ### Linux:
 
 - AppImage (x86-64) (fully featured)
-- flatpak (x86-64, aarch64) (no clipboard, and WiFi connection only after running: `flatpak override --user --socket=system-bus tech.emendir.QR-ScanGen`)
+- flatpak (x86-64, aarch64) (WiFi connection only after running: `flatpak override --user --socket=system-bus tech.emendir.QR-ScanGen`)
 
 ```sh
 flatpak install tech.emendir.QR-ScanGen

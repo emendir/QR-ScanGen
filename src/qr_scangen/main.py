@@ -504,9 +504,10 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         )
         if filepath:
             if filepath[-4:].lower() != ".png":
-                print(filepath[-4:].lower())
                 filepath += ".png"
-            image.save(filepath)
+            print(f"Saving file: {filepath}")
+            if not image.save(filepath, format="PNG"):
+                print("Failed to save:", filepath)
 
     def closeEvent(self, event):
         self.closing = True

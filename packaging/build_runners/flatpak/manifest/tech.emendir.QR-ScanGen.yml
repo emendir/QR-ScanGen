@@ -14,21 +14,12 @@ finish-args:
 build-options:
   env:
     - BASEAPP_REMOVE_WEBENGINE=1
+cleanup-commands:
+  - /app/cleanup-BaseApp.sh
 cleanup:
-  - /include
-  - /lib/pkgconfig
-  - /share/pkgconfig
-  - /share/aclocal
-  - /man
-  - /share/man
-  - /share/doc
-  - /share/gtk-doc
-  - /share/devhelp
-  - /share/vala
-  - /share/bash-completion
-  - /share/zsh
-  - /share/gir-1.0
   - /lib/girepository-1.0
+  - /share/doc
+  - /share/gir-1.0
   - /share/man
   - "*.la"
   - "*.a"
@@ -56,4 +47,4 @@ modules:
     sources:
       - type: git
         url: https://github.com/emendir/QR-ScanGen
-        tag: v2.0.1
+        tag: v2.0.2
