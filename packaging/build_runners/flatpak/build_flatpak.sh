@@ -1,11 +1,11 @@
 #!/bin/bash
 
 APP_NAME="" # leave empty to read from pyproject.toml
-PYTHON_VERSION="3.12"
+PYTHON_VERSION="3.13"
 
 # the absolute path of this script's directory
 SCRIPT_DIR="$( cd -- "$(dirname "$0")" >/dev/null 2>&1 ; pwd -P )"
-PROJECT_DIR=$(realpath $SCRIPT_DIR/../..)
+PROJECT_DIR=$(realpath $SCRIPT_DIR/../../..)
 DIST_DIR=$PROJECT_DIR/dist/
 MANIFEST_DIR=$SCRIPT_DIR/manifest/
 MANIFEST_GEN_DIR=$MANIFEST_DIR/generated_modules
@@ -100,8 +100,9 @@ if [ -e "$REQS_EXCLUSIONS" ]; then
   mv "$tmp_file" "$REQS_AUTO"
 fi
 
-## Filter auto-generated python dependencies using exclusions list
-if [ -e "$REQS_MANUAL" ]; then
+## Filter auto-generated python dependencies using manual list
+# check if file exists and contains pip dependencies
+if [ -e "$REQS_MANUAL" ] && grep -q '^[^#[:space:]]\|^[[:space:]]*[^#[:space:]]' $REQS_MANUAL; then
   tmp_file="$(mktemp)"
   # Normalize exclusions: strip version part if present (keep only package name)
   exclusions=$(sed -E 's/[[:space:]]*#.*//; s/[[:space:]]*$//; /^$/d; s/==.*$//' "$REQS_MANUAL")
@@ -119,8 +120,16 @@ fi
 ## Generate Flatpak modules from requirements files
 PYVER="${PYTHON_VERSION//./}"
 req2flatpak --requirements-file $REQS_AUTO --target-platforms $PYVER-x86_64 $PYVER-aarch64 -o $MANIFEST_GEN_DIR/python3-modules-auto.yml
-if [ -e $SCRIPT_DIR/requirements-manual.txt ];then
-  req2flatpak --requirements-file $SCRIPT_DIR/requirements-manual.txt --target-platforms $PYVER-x86_64 $PYVER-aarch64 -o $MANIFEST_GEN_DIR/python3-modules-manual.yml
+# flatpak_pip_generator \
+#     --requirements-file "$REQS_AUTO" \
+#     --yaml \
+#     --output "$MANIFEST_GEN_DIR/python3-modules-auto"
+if [ -e "$REQS_MANUAL" ] && grep -q '^[^#[:space:]]\|^[[:space:]]*[^#[:space:]]' $REQS_MANUAL; then
+    # flatpak_pip_generator \
+    #     --requirements-file $REQS_MANUAL \
+    #     --yaml \
+    #     --output "$MANIFEST_GEN_DIR/python3-modules-auto"
+    req2flatpak --requirements-file $REQS_MANUAL --target-platforms $PYVER-x86_64 $PYVER-aarch64 -o $MANIFEST_GEN_DIR/python3-modules-manual.yml
 
   # Patch python module builds for packages that should ignore system installs
   sed -i 's/pip3 install /pip3 install --ignore-installed /' $MANIFEST_GEN_DIR/python3-modules-manual.yml

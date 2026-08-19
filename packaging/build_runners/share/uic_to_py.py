@@ -10,10 +10,10 @@ def run():
             path = os.path.join(dirname, filename)
             if filename.split(".")[-1] == "ui":
                 print(filename)
-                os.system(f"pyuic5 {path} -o {path[:-2]}py")
+                os.system(f"pyuic6 {path} -o {path[:-2]}py")
             elif filename.split(".")[-1] == "qrc":
                 print(filename)
-                os.system(f"pyrcc5 {path} -o {path[:-4]}_rc.py")
+                os.system(f"pyrcc6 {path} -o {path[:-4]}_rc.py")
 
 
 if __name__ == "__main__":

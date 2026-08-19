@@ -1,6 +1,9 @@
 tqdm
 pipdeptree
 req2flatpak
+requirements-parser
+flatpak-pip-generator
+virtualenv
 pyyaml
 toml
 pyinstaller

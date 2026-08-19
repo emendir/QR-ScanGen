@@ -17,7 +17,7 @@ EXCLUDED_IMPORTS = ["PyQt5"]
 
 WORK_DIR = os.path.dirname(__file__)
 # os.chdir(os.path.dirname(__file__))
-PROJ_DIR = os.path.abspath(os.path.join(WORK_DIR, "..", ".."))
+PROJ_DIR = os.path.abspath(os.path.join(WORK_DIR, "..", "..", ".."))
 # PROJ_DIR = os.path.join(WORK_DIR, "..", "..")
 
 os.chdir(PROJ_DIR)

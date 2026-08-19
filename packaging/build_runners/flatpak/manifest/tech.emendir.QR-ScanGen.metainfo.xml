@@ -1,8 +1,8 @@
 <?xml version='1.0' encoding='utf-8'?>
 <component type="desktop">
   <id>tech.emendir.QR-ScanGen</id>
-  <metadata_license>MIT-0 OR CC0-1.0</metadata_license>
-  <project_license>MIT-0 OR CC0-1.0</project_license>
+  <metadata_license />
+  <project_license />
   <name>QR-ScanGen</name>
   <summary>A simple cross-platform QR code scanner and generator</summary>
   <description>
@@ -21,7 +21,7 @@
     <content_attribute id="language-profanity">none</content_attribute>
   </content_rating>
   <releases>
-    <release version="1.4.2" date="2025-09-27" />
+    <release version="1.4.2" date="2026-08-19" />
   </releases>
   <screenshots>
     <screenshot type="default">
