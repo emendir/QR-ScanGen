@@ -4,7 +4,7 @@
 
 _A simple cross-platform QR code scanner and generator._
 
-Easy and fast to use, no buttons except to switch cameras.
+Easy and fast to use - a single window for for both scanning and generating.
 Scanned QR codes are automatically copied to clipboard, open websites & connect to WiFi networks.
 
 Written in Python, using the Qt GUI framework.

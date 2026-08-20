@@ -99,7 +99,9 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         self.qapplication = app
         self.testing_camera_ports = Lock()
         self.text_lock = Lock()
+        self.qr_code_lock = Lock()
         self.qr_code_width = 0
+        self.layout_portrait = False
 
         super(ScanGen, self).__init__()
         self.setupUi(self)
@@ -108,7 +110,6 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         )
         self.setWindowIcon(QtGui.QIcon(os.path.join(bundle_dir, "Icon.svg")))
         self.setWindowTitle("QR ScanGen")
-        self.layed_out_vertically = False
         self.camera_initialised = Event()
         self.update_text_sig.connect(self.update_text)
         self.update_qr_code_sig.connect(self.sig_update_qr_code)
@@ -130,45 +131,8 @@ class ScanGen(QMainWindow, Ui_MainWindow):
                 self.data = self.text_txbx.toPlainText()
                 self.update_qr_code_sig.emit()
 
-    def copy_to_clipboard(self, text: str):
-        self.qapplication.clipboard().setText(text)
-
-    def resizeEvent(self, _=None):
-        if self.closing:
-            return
-        self.update_qr_code()
-        self.text_txbx.setFixedHeight(self.height() // 6)
-
-        if self.width() < self.height() - 10:
-            frame_width = int(self.images_frm.width()) - 60
-            self.left_frm.setFixedWidth(frame_width)
-            self.qr_code_frm.setFixedHeight(int(self.height() / 3))
-            # portrait layout
-            self.layed_out_vertically = True
-            if not self.right_frm_lyt.isEmpty():
-                self.right_frm_lyt.removeWidget(self.qr_code_frm)
-                self.left_frm_lyt.insertWidget(0, self.qr_code_frm)
-                self.right_frm.setVisible(False)
-        elif self.width() > self.height() + 10:
-            # landscape layout
-            frame_width = int(self.images_frm.width() / 2) - 30
-            self.left_frm.setFixedWidth(frame_width)
-            self.right_frm.setFixedWidth(frame_width)
-            self.layed_out_vertically = False
-            if self.right_frm_lyt.isEmpty():
-                self.left_frm_lyt.removeWidget(self.qr_code_frm)
-                self.right_frm_lyt.addWidget(self.qr_code_frm)
-                self.right_frm.setVisible(True)
-            self.qr_code_frm.setFixedHeight(int(self.right_frm.height() - 10))
-
-        qr_code_width = (
-            min(self.qr_code_inner_frm.width(), self.qr_code_inner_frm.height()) - 10
-        )
-        self.qr_crop_frm.setFixedWidth(qr_code_width)
-        self.qr_crop_frm.setFixedHeight(qr_code_width)
-        self.qr_code_lbl.setFixedWidth = qr_code_width
-        self.qr_code_lbl.setFixedHeight(qr_code_width)
-        self.save_qr_btn.setFixedWidth(qr_code_width)
+    def update_text(self):
+        self.text_txbx.setPlainText(self.data)
 
     def sig_update_qr_code(self):
         self.update_qr_code()
@@ -180,9 +144,6 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         image = ImageQt((qr_code.get_image()))
         self.qr_code_width = image.width()
         self.qr_code_lbl.setPixmap(QtGui.QPixmap.fromImage(image))
-
-    def update_text(self):
-        self.text_txbx.setPlainText(self.data)
 
     def list_camera_ports(self) -> list[CameraInfo]:
         """
@@ -271,7 +232,6 @@ class ScanGen(QMainWindow, Ui_MainWindow):
             if self.closing:
                 return
             if not self.enable_scanner_chckbx.isChecked():
-                self.scanner_video_lbl.clear()
                 sleep(0.1)
                 continue
             self.search_for_cameras_sig.emit()
@@ -287,52 +247,50 @@ class ScanGen(QMainWindow, Ui_MainWindow):
                 while (
                     not self.closing
                     and current_camera_port == self.current_camera_info.port
-                    and self.enable_scanner_chckbx.isChecked()
                 ):
                     ret, frame = cap.read()
-                    result = qr_decoder(frame)
-                    if result is not None:
-                        frame = result["image"]
-                        data = result["data"].decode()
-                        with self.text_lock:
-                            if data != self.data:
-                                self.data = data
-                                self.update_text_sig.emit()
-                                self.update_qr_code_sig.emit()
-                                Thread(target=self.run_qr_actions, args=()).start()
-                    camera_image = convert_cv_qt(
-                        frame,
-                        self.scanner_video_lbl.width() - 5,
-                        self.scanner_video_lbl.height() - 5,
-                    )
-                    self.scanner_video_lbl.setPixmap(camera_image)
+                    with self.qr_code_lock:
+                        if not self.enable_scanner_chckbx.isChecked():
+                            self.scanner_video_lbl.clear()
+                            break
+
+                        self.process_image(frame)
+
                     if not self.camera_initialised.is_set():
                         self.camera_initialised.set()
                         self.resizeEvent()
-
-                    # code = cv2.waitKey(10)
-                    # if code == ord('q'):
-                    #     cap.release()
-                    #
-                    #     break
             except Exception as error:
-                print(error)
                 if self.current_camera_info:
                     print(f"Error working with camera {self.current_camera_info.port}")
+                    print(error)
                 else:
                     print("Error while camera off.")
 
                 self.scanner_video_lbl.clear()
                 self.current_camera_info = None
-                # self.search_for_cameras_sig.emit()
-                # while self.current_camera_info is None:
-                #     time.sleep(0.1)
-
-                # self.search_for_cameras()
             finally:
                 cap.release()
             if self.closing:
                 return
+
+    def process_image(self, image):
+        result = qr_decoder(image)
+        if result is not None:
+            image = result["image"]
+            data = result["data"].decode()
+            with self.text_lock:
+                if data != self.data:
+                    self.data = data
+                    self.update_text_sig.emit()
+                    self.update_qr_code_sig.emit()
+                    Thread(target=self.run_qr_actions, args=()).start()
+        camera_image = convert_cv_qt(
+            image,
+            self.scanner_video_lbl.width() - 5,
+            self.scanner_video_lbl.height() - 5,
+        )
+        self.scanner_video_lbl.setPixmap(camera_image)
+        return result
 
     def run_qr_actions(self):
         # COPY
@@ -436,27 +394,8 @@ class ScanGen(QMainWindow, Ui_MainWindow):
             with Image.open(filepath) as image:
                 # Convert formats/modes such as RGBA, palette, grayscale, etc.
                 # into something pyzbar can reliably consume.
-                image = image.convert("RGB")
-
-                results = decode(image)
-
-                qr_result = next(
-                    (obj for obj in results if obj.type == "QRCODE"),
-                    None,
-                )
-
-                if qr_result is None:
-                    QMessageBox.information(
-                        self,
-                        "QR Code",
-                        "No QR code was found in the selected image.",
-                    )
-                    return
-
-                data = qr_result.data.decode(
-                    "utf-8",
-                    errors="replace",
-                )
+                _image = image.convert("RGB")
+                image = np.array(_image)
 
         except (UnidentifiedImageError, OSError) as exc:
             QMessageBox.warning(
@@ -473,15 +412,19 @@ class ScanGen(QMainWindow, Ui_MainWindow):
                 f"The QR code could not be decoded:\n\n{exc}",
             )
             return
-        print("Loaded QR from Image File!")
+        with self.qr_code_lock:
+            success = self.process_image(image)
+            print("Loaded QR from Image File!")
+            with self.text_lock:
+                self.loaded_qr_file_lndt.setText(filepath)
 
-        with self.text_lock:
-            if data != self.data:
-                self.data = data
-                self.update_text_sig.emit()
-                self.update_qr_code_sig.emit()
-                Thread(target=self.run_qr_actions, args=()).start()
-            self.loaded_qr_file_lndt.setText(filepath)
+        if success is None:
+            QMessageBox.information(
+                self,
+                "QR Code",
+                "No QR code was found in the selected image.",
+            )
+            return
 
     def save_qr_file(self, eventargs):
         """Saves the currently displayed QR-Code to a file,
@@ -512,6 +455,47 @@ class ScanGen(QMainWindow, Ui_MainWindow):
     def closeEvent(self, event):
         self.closing = True
         event.accept()
+
+    def copy_to_clipboard(self, text: str):
+        self.qapplication.clipboard().setText(text)
+
+    def resizeEvent(self, _=None):
+        if self.closing:
+            return
+        self.update_qr_code()
+        self.text_txbx.setFixedHeight(self.height() // 6)
+
+        if self.layout_portrait and self.width() > self.height() + 10:
+            self.layout_portrait = False
+        elif not self.layout_portrait and self.width() < self.height() - 10:
+            self.layout_portrait = True
+
+        if self.layout_portrait:
+            frame_width = int(self.images_frm.width()) - 20
+            self.left_frm.setFixedWidth(frame_width)
+            self.qr_code_frm.setFixedHeight(int(self.height() / 3))
+            if not self.right_frm_lyt.isEmpty():
+                self.right_frm_lyt.removeWidget(self.qr_code_frm)
+                self.left_frm_lyt.insertWidget(0, self.qr_code_frm)
+                self.right_frm.setVisible(False)
+        else:  # landscape layout
+            frame_width = int(self.images_frm.width() / 2) - 10
+            self.left_frm.setFixedWidth(frame_width)
+            self.right_frm.setFixedWidth(frame_width)
+            if self.right_frm_lyt.isEmpty():
+                self.left_frm_lyt.removeWidget(self.qr_code_frm)
+                self.right_frm_lyt.addWidget(self.qr_code_frm)
+                self.right_frm.setVisible(True)
+            self.qr_code_frm.setFixedHeight(int(self.right_frm.height() - 10))
+
+        qr_code_width = (
+            min(self.qr_code_inner_frm.width(), self.qr_code_inner_frm.height()) - 10
+        )
+        self.qr_crop_frm.setFixedWidth(qr_code_width)
+        self.qr_crop_frm.setFixedHeight(qr_code_width)
+        self.qr_code_lbl.setFixedWidth = qr_code_width
+        self.qr_code_lbl.setFixedHeight(qr_code_width)
+        self.save_qr_btn.setFixedWidth(qr_code_width)
 
 
 def convert_cv_qt(cv_img, width, height):

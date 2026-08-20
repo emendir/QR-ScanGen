@@ -1,3 +1,9 @@
+## v2.0.3 (2025-08-19)
+
+- Feature: load images with QR-Codes
+- Feature: button to save QR-Code to image file
+- Fix: copy to clipboard now works on flatpak
+
 ## v1.4.0 (2025-06-12)
 
 - QR generator now works when no cameras are connected
