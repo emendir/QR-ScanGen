@@ -54,6 +54,15 @@ flatpak install -y --user flathub org.flatpak.Builder
 REQS_AUTO=$SCRIPT_DIR/requirements-auto.txt
 REQS_MANUAL=$SCRIPT_DIR/requirements-manual.txt
 REQS_EXCLUSIONS=$SCRIPT_DIR/requirements-exclusions.txt
+
+## Flatpak MetaInfo XML
+# generate MetaInfo XML file from pyproject.toml
+METAINFO_FILE="$SCRIPT_DIR/metainfo/${APP_ID}.metainfo.xml"
+python "$SCRIPT_DIR/metainfo/generate_metainfo.py" "$PROJECT_DIR/pyproject.toml" "$APP_ID"  "$METAINFO_FILE" $SCRIPT_DIR/metainfo/pyproject-override.toml
+# validate MetaInfo XML file  
+flatpak run --command=flatpak-builder-lint org.flatpak.Builder appstream "$METAINFO_FILE" || true
+
+
 pip install $PROJECT_DIR --force-reinstall
 # reinstall python packages that are editable installs (needed for listing dependencies)
 pkgs=$(pipdeptree --packages $PY_PACKAGE_NAME -f --warn silence \
@@ -137,16 +146,9 @@ fi
 
 
 cd $PROJECT_DIR
+
 # validate Flatpak Manifest
 flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest $MANIFEST_FILE || true
-
-
-## Flatpak MetaInfo XML
-# generate MetaInfo XML file from pyproject.toml
-python $SCRIPT_DIR/generate_metainfo.py $PROJECT_DIR/pyproject.toml $APP_ID  "$MANIFEST_DIR/${APP_ID}.metainfo.xml"
-# validate MetaInfo XML file  
-flatpak run --command=flatpak-builder-lint org.flatpak.Builder appstream "${MANIFEST_DIR}/${APP_ID}.metainfo.xml" || true
-
 
 
 cd $SCRIPT_DIR

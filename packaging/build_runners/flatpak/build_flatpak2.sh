@@ -109,7 +109,7 @@ flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest $MANIFES
 
 ## Flatpak MetaInfo XML
 # generate MetaInfo XML file from pyproject.toml
-python $SCRIPT_DIR/generate_metainfo.py $PROJ_DIR/pyproject.toml $APP_ID  "$MANIFEST_DIR/${APP_ID}.metainfo.xml"
+python $SCRIPT_DIR/metainfo/generate_metainfo.py $PROJECT_DIR/pyproject.toml $APP_ID  "$MANIFEST_DIR/${APP_ID}.metainfo.xml" $SCRIPT_DIR/metainfo/pyproject-override.toml
 # validate MetaInfo XML file  
 flatpak run --command=flatpak-builder-lint org.flatpak.Builder appstream "${MANIFEST_DIR}/${APP_ID}.metainfo.xml" || true
 

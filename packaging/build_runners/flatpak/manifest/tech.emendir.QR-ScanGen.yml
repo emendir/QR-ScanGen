@@ -42,9 +42,12 @@ modules:
     build-commands:
       - pip3 install --no-build-isolation --prefix=/app --no-deps .
       - install -D packaging/build_runners/share/${FLATPAK_ID}.desktop -t /app/share/applications/
-      - install -D packaging/build_runners/flatpak/manifest/${FLATPAK_ID}.metainfo.xml -t /app/share/metainfo/
+      - install -D packaging/build_runners/flatpak/metainfo/${FLATPAK_ID}.metainfo.xml -t /app/share/metainfo/
       - install -D src/qr_scangen/Icon.svg -t /app/share/icons/hicolor/scalable/apps/
+    # sources:
+    #   - type: git
+    #     url: https://github.com/emendir/QR-ScanGen
+    #     tag: v2.1.0
     sources:
-      - type: git
-        url: https://github.com/emendir/QR-ScanGen
-        tag: v2.0.3
+      - type: dir
+        path: ../../../..

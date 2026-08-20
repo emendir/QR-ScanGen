@@ -1,3 +1,5 @@
+from html import unescape
+from html import escape
 import sys
 import xml.etree.ElementTree as ET
 from datetime import date
@@ -52,7 +54,68 @@ def load_long_description(directory: str):
     raise ValueError("No suitable paragraph found in README.")
 
 
-def generate_metainfo(pyproject_path: str, app_id: str, output_path):
+def generate_changelog(directory: str) -> ET.Element:
+    changelog_candidates = ["CHANGELOG.md", "ChangeLog.md"]
+
+    # Find a valid README file
+    changelog_path = next(
+        (
+            Path(directory) / Path(f)
+            for f in changelog_candidates
+            if (Path(directory) / Path(f)).is_file()
+        ),
+        None,
+    )
+    if not changelog_path:
+        raise FileNotFoundError("No CHANGELOG.md file found.")
+    return markdown_changelog_to_xml(open(changelog_path, "r").read())
+
+
+def markdown_changelog_to_xml(markdown: str) -> ET.Element:
+    release_re = re.compile(r"^##\s+v?([^\s]+)\s+\((\d{4}-\d{1,2}-\d{1,2})\)\s*$")
+
+    root = ET.Element("releases")
+    current_release = None
+    description = None
+    changes = None
+
+    for line in markdown.splitlines():
+        match = release_re.match(line)
+
+        if match:
+            version, date = match.groups()
+
+            current_release = ET.SubElement(
+                root,
+                "release",
+                version=version,
+                date=date,
+            )
+
+            ET.SubElement(
+                current_release,
+                "url",
+                type="details",
+            ).text = f"https://example.org/changelog.html#version_{version}"
+
+            description = ET.SubElement(current_release, "description")
+            changes = ET.SubElement(description, "ul")
+            continue
+
+        if current_release is not None:
+            match = re.match(r"^\s*-\s+(.*?)\s*$", line)
+
+            if match:
+                ET.SubElement(changes, "li").text = unescape(match.group(1))
+
+    return root
+
+
+def generate_metainfo(
+    pyproject_path: str,
+    app_id: str,
+    output_path: str,
+):
     with open(pyproject_path, "rb") as f:
         pyproject = tomllib.load(f)
 
@@ -118,18 +181,13 @@ def generate_metainfo(pyproject_path: str, app_id: str, output_path):
     ET.SubElement(rating, "content_attribute", id="violence-cartoon").text = "none"
     ET.SubElement(rating, "content_attribute", id="language-profanity").text = "none"
 
-    # Release
-    releases_elem = ET.SubElement(root, "releases")
-    release_elem = ET.SubElement(
-        releases_elem, "release", version=version, date=date.today().isoformat()
-    )
-
     # Load manual metadata if available
     manual_path = os.path.join(os.path.dirname(__file__), "manual_metainfo.xml")
     if os.path.exists(manual_path):
         append_manual_metainfo(root, manual_path)
     else:
         print("SKIPPING appending manual metainfo")
+    root.append(generate_changelog(os.path.dirname(pyproject_path)))
 
     # Output to file
     tree = ET.ElementTree(root)
@@ -138,7 +196,7 @@ def generate_metainfo(pyproject_path: str, app_id: str, output_path):
     print(f"Generated {output_path} with Flathub-compatible metadata.")
 
 
-def append_manual_metainfo(root, manual_path: str):
+def append_manual_metainfo(root: ET.Element, manual_path: str):
     """Load and append extra XML fragments under the <component> root."""
     if not os.path.isfile(manual_path):
         return
@@ -154,6 +212,10 @@ def append_manual_metainfo(root, manual_path: str):
         raise ValueError(f"Invalid XML in {manual_path}: {e}")
 
     for child in list(extra_root):
+        # Replace an existing element with the same tag.
+        for existing in list(root):
+            if existing.tag == child.tag:
+                root.remove(existing)
         root.append(child)
 
 
@@ -164,4 +226,11 @@ if __name__ == "__main__":
         )
         sys.exit(1)
     # print(sys.argv)
-    generate_metainfo(sys.argv[1], sys.argv[2], sys.argv[3])
+    pyproject_path = sys.argv[1]
+    app_id = sys.argv[2]
+    output_path = sys.argv[3]
+    generate_metainfo(
+        pyproject_path=pyproject_path,
+        app_id=app_id,
+        output_path=output_path,
+    )
