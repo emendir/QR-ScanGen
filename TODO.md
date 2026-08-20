@@ -1,3 +1,2 @@
 - [ ] debug file save not working properly on flatpak Ubuntu 26.04
-- [ ] display image loaded from file
 - [ ] fix binary build for windows

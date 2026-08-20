@@ -1,4 +1,9 @@
-## v2.0.3 (2025-08-19)
+## v2.1.0 (2026-08-20)
+
+- Feature: Show loaded image files
+- Fix: show camera names
+
+## v2.0.3 (2026-08-19)
 
 - Feature: load images with QR-Codes
 - Feature: button to save QR-Code to image file
