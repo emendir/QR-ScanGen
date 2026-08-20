@@ -1,0 +1,9 @@
+# Linux-specific exclusions
+# Add packages that should be excluded from the Linux build
+
+
+meson
+meson-python
+
+sdbus-networkmanager; sys_platform == 'linux'
+comtypes; sys_platform == 'windows'

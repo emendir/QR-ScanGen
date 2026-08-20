@@ -16,7 +16,7 @@ set -euo pipefail
 # the absolute path of this script's directory
 SCRIPT_DIR="$( cd -- "$(dirname "$0")" >/dev/null 2>&1 ; pwd -P )"
 
-PYTHON="${PYTHON:-python}"
+PYTHON="${PYTHON:-$(which python)}"
 
 
 if ! [ -e "$REQS_MANUAL" ]; then
@@ -96,7 +96,7 @@ pip install pipdeptree requirements-parser
 
 # get packages needed in this venv that are not part of this project's requirements
 reqs_venv=$(mktemp)
-python -m pipdeptree -f --warn silence \
+$PYTHON -m pipdeptree -f --warn silence \
   | sed 's/^[[:space:]]*//' \
   | sort -u \
   | grep -v "/"  \
@@ -124,26 +124,15 @@ fi
 
 echo "Generating recursive dependencies..."
 # # Generate dependency tree only for these packages, recursively
-echo "
-python -m pipdeptree -f --warn silence -p "$packages" \
+$PYTHON -m pipdeptree -f --warn silence -p "$packages" \
   | sed 's/^[[:space:]]*//' \
   | sort -u \
   | grep -v "/" \
   | grep -v "Editable" \
   | tee "$REQS_AUTO"
-
-"
-pip show requirements-parser
-python -m pipdeptree -f --warn silence -p "$packages" \
-  | sed 's/^[[:space:]]*//' \
-  | sort -u \
-  | grep -v "/" \
-  | grep -v "Editable" \
-  | tee "$REQS_AUTO"
-
-
-
 
 echo "Filtering by exclusions..."
 # remove packages in $reqs_installed that are included in $REQS_EXCLUSIONS
 filter_reqs $REQS_AUTO $REQS_EXCLUSIONS $REQS_AUTO
+
+echo "Finished generating python requirements."

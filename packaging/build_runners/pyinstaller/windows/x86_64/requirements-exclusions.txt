@@ -1,0 +1,12 @@
+# Windows-specific exclusions
+# Add packages that should be excluded from the Windows build
+
+
+PyQt6
+PyQt6-Qt6
+PyQt6_sip
+meson
+meson-python
+
+sdbus-networkmanager; sys_platform == 'linux'
+comtypes; sys_platform == 'windows'

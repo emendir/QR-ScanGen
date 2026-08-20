@@ -1,0 +1,4 @@
+# Windows-specific manual requirements
+# These packages will be included with specific versions for Windows builds
+
+comtypes
