@@ -121,6 +121,7 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         self.qapplication = app
         self.text_lock = Lock()
         self.qr_code_lock = Lock()
+        self.video_frame_lock = Lock()
         self.qr_code_width_desired = 0
         self.qr_code_width_current = 0
         self.layout_portrait = False
@@ -223,12 +224,15 @@ class ScanGen(QMainWindow, Ui_MainWindow):
             print("No cameras found.")
 
         # Preserve the current camera if it still exists.
-        if not self.current_camera_info:
+        if not self.current_camera_info and len(cameras) > 0:
             self.current_camera_info = cameras[0]
         self.update_camera_list(cameras)
         self.start_camera(self.current_camera_info)
 
     def start_camera(self, camera_info: CameraInfo):
+        if not camera_info:
+            return
+
         if self.camera and self.camera.cameraDevice().id() == camera_info.id:
             return
         self.stop_camera()
@@ -293,18 +297,22 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         )
 
     def on_video_frame(self, frame):
-        self.resize_if_needed()
-
-        if not self.is_scanning_enabled():
+        if self.video_frame_lock.locked():
             return
+        with self.video_frame_lock:
+            self.resize_if_needed()
 
-        image = self.video_frame_to_cv(frame)
+            if not self.is_scanning_enabled():
+                return
 
-        if image is None:
-            return
+            image = self.video_frame_to_cv(frame)
 
-        with self.qr_code_lock:
-            self.process_image(image)
+            if image is None:
+                return
+
+            with self.qr_code_lock:
+                self.process_image(image)
+            sleep(0.05)  # reduce CPU usage
 
     def update_camera_list(self, cameras: list[CameraInfo]):
         for radio_button in self.radio_buttons:
@@ -393,7 +401,7 @@ class ScanGen(QMainWindow, Ui_MainWindow):
             version=1,
             error_correction=qrcode.constants.ERROR_CORRECT_L,
             box_size=3,
-            border=5,  # number of pixels is  this * box_size
+            border=10,  # number of pixels is  this * box_size
         )
         qr.add_data(text)  # give QRCode object our text to encode
         qr.make(fit=True)  # generate QR code from our text
@@ -409,9 +417,7 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         # get the number of squares along an edge of the QR code
         qr_height_squares = len(qr.get_matrix())
         # calculate how many pixels should be used to display one square of the QR code
-        qr.box_size = max(1, int((desired_width - 2) / (qr_height_squares))) + 1
-        # diff = desired_width - (qr_height_squares) * qr.box_size
-        # qr.border += int(diff / qr.box_size)
+        qr.box_size = max(1, int((desired_width - 30) / (qr_height_squares))) + 1
         return qr.make_image()  # generate and return QR code image
 
     def ask_load_qr_file(self, eventargs):
@@ -577,11 +583,12 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         qr_code_width = min(
             self.qr_code_inner_frm.width(), self.qr_code_inner_frm.height()
         )
-        self.qr_crop_frm.setFixedWidth(qr_code_width - 10)
-        self.qr_crop_frm.setFixedHeight(qr_code_width - 10)
-        self.qr_code_lbl.setFixedWidth = qr_code_width - 10
-        self.qr_code_lbl.setFixedHeight(qr_code_width - 10)
-        self.save_qr_btn.setFixedWidth(qr_code_width - 10)
+        border = 0
+        self.qr_crop_frm.setFixedWidth(qr_code_width - border)
+        self.qr_crop_frm.setFixedHeight(qr_code_width - border)
+        self.qr_code_lbl.setFixedWidth = qr_code_width - border
+        self.qr_code_lbl.setFixedHeight(qr_code_width - border)
+        self.save_qr_btn.setFixedWidth(qr_code_width - border)
         self.qr_code_width_desired = qr_code_width
         if self.qr_code_width_desired != self.qr_code_width_current:
             self.update_qr_code_sig.emit()
