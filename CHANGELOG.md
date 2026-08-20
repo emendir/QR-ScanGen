@@ -1,3 +1,8 @@
+## v2.1.1 (2026-08-20)
+
+- Fix: fixed crash on zero cameras
+- Fix: reduced load on CPU and improved GUI responsivity
+
 ## v2.1.0 (2026-08-20)
 
 - Feature: Show loaded image files

@@ -1,6 +1,19 @@
-from .wifi_utils import connect_to_wifi_dbus, connect_to_wifi_pywifi
-from PyQt6.QtGui import QImage
+import os
+from PyQt6.QtCore import QElapsedTimer, pyqtSignal, pyqtSlot
+import platform
+import sys
+import webbrowser
 
+import qrcode
+from PyQt6 import QtGui
+from PyQt6.QtCore import (
+    QRunnable,
+    QSignalBlocker,
+    QThread,
+    QThreadPool,
+    QTimer,
+)
+from PyQt6.QtGui import QImage, QImageReader, QPixmap
 from PyQt6.QtMultimedia import (
     QCamera,
     QCameraDevice,
@@ -8,52 +21,32 @@ from PyQt6.QtMultimedia import (
     QMediaDevices,
     QVideoSink,
 )
-from PIL import UnidentifiedImageError
-import sys
-from time import sleep
-from threading import Event, Lock
-from PyQt6 import QtCore, QtGui, QtWidgets
-import subprocess
-from PyQt6.QtWidgets import QFileDialog
-import copy
-from PIL.ImageQt import ImageQt
-import qrcode
-from threading import Thread
-from PIL import Image
-from PyQt6 import QtGui, QtCore, QtWidgets
-from PyQt6.QtWidgets import QMainWindow, QApplication, QRadioButton
+from PyQt6.QtWidgets import (
+    QApplication,
+    QFileDialog,
+    QMainWindow,
+    QMessageBox,
+    QRadioButton,
+)
 from PyQt6.uic import loadUiType
-from PyQt6.QtGui import QPixmap
-import cv2
-import numpy as np
-from PyQt6.QtCore import pyqtSignal, Qt
-import time
-import os
-import pyperclip
-import webbrowser
-import platform
 
-from pyzbar.pyzbar import decode
-
-from PyQt6.QtWidgets import QFileDialog, QMessageBox
-from PyQt6.QtGui import QImageReader
-from PIL import Image
-from pyzbar.pyzbar import decode
-import io
+from .frame_worker import FrameWorker, build_display, decode_image
+from .imaging import qr_matrix_to_qimage, build_qr_code
+from .wifi_utils import connect_to_wifi_dbus, connect_to_wifi_pywifi
 
 if __file__ and os.path.exists(__file__):
     os.chdir(os.path.dirname(__file__))
 
 
 from dataclasses import dataclass
-from PyQt6.QtWidgets import QFileDialog, QMessageBox
-from PyQt6.QtGui import QImageReader
-import io
 
+# How long to wait after the last keystroke or resize before regenerating the
+# QR code. Keeps typing and window dragging smooth.
+QR_REFRESH_DELAY_MS = 30
 
-from dataclasses import dataclass
-
-from PyQt6.QtMultimedia import QCameraDevice
+# Additional delay between processing camera frames for CPU usage throttling.
+# (pause between result end of one processing and start of next)
+DECODE_INTERVAL_MS = 50  # valua >= 0
 
 
 @dataclass
@@ -76,29 +69,6 @@ class CameraInfo:
         return self.device.videoFormats()
 
 
-def qr_decoder(image):
-    gray_img = cv2.cvtColor(image, 0)
-    qr_code = decode(gray_img)
-
-    for obj in qr_code:
-        points = obj.polygon
-        (x, y, w, h) = obj.rect
-        pts = np.array(points, np.int32)
-        pts = pts.reshape((-1, 1, 2))
-        cv2.polylines(image, [pts], True, (0, 255, 0), 3)
-
-        cv2.putText(
-            image,
-            obj.data.decode(),
-            (x, y),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.8,
-            (255, 0, 0),
-            2,
-        )
-        return {"image": image, "type": obj.type, "data": obj.data}
-
-
 abs_dir = os.path.join(os.path.abspath(os.path.dirname(__file__)))
 if os.path.exists(os.path.join(abs_dir, "ScanGen.ui")):
     os.chdir(abs_dir)
@@ -108,22 +78,22 @@ else:
 
 
 class ScanGen(QMainWindow, Ui_MainWindow):
-    data = ""
-    update_qr_code_sig = pyqtSignal()
-    update_text_sig = pyqtSignal()
-    activate_camera_sig = pyqtSignal()
+    """QR-ScanGen application QMainWindow class.
 
-    current_camera_info: CameraInfo | None = None
+    In addition to the GUI, coordinates QR scanning.
+
+    The GUI Thread owns QCamera, which sends frames to self.worker_thread
+    for processing.
+    """
+
+    frame_ready = pyqtSignal(QImage, int, int, int)
+
     radio_buttons: list[QRadioButton] = []
     closing = False
 
     def __init__(self, app: QApplication):
         self.qapplication = app
-        self.text_lock = Lock()
-        self.qr_code_lock = Lock()
-        self.video_frame_lock = Lock()
-        self.qr_code_width_desired = 0
-        self.qr_code_width_current = 0
+        self.data = ""
         self.layout_portrait = False
 
         super(ScanGen, self).__init__()
@@ -133,8 +103,6 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         )
         self.setWindowIcon(QtGui.QIcon(os.path.join(bundle_dir, "Icon.svg")))
         self.setWindowTitle("QR ScanGen")
-        self.update_text_sig.connect(self.update_text)
-        self.update_qr_code_sig.connect(self.sig_update_qr_code)
         self.text_txbx.textChanged.connect(self.text_changed)
         self.qr_code_lbl.mousePressEvent = self.save_qr_file
         self.save_qr_btn.clicked.connect(self.save_qr_file)
@@ -143,9 +111,32 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         self.enable_scanner_chckbx.checkStateChanged.connect(self.on_checkbox_changed)
         self.loaded_qr_filepath = ""
 
-        self.activate_camera_sig.connect(self.search_for_cameras)
+        # Debounce machinery for QR regeneration,
+        # avoiding immediate regeneration per keystroke and resize event.
+        self.qr_refresh_timer = QTimer(self)
+        self.qr_refresh_timer.setSingleShot(True)
+        self.qr_refresh_timer.setInterval(QR_REFRESH_DELAY_MS)
+        self.qr_refresh_timer.timeout.connect(self.refresh_qr_code)
+        # stores QR-data and QR-Code size, for determing QR regeneration need
+        self._qr_cache_key: tuple[str, float] | None = None
 
-        # Qt Multimedia
+        # Separate thread for processing frames.
+        self.worker_thread = QThread(self)
+        self.worker = FrameWorker()
+        self.worker.moveToThread(self.worker_thread)
+        self.frame_ready.connect(self.worker.process)
+        self.worker.result_ready.connect(self.on_frame_processed)
+        self.worker_thread.start()
+
+        # Machinery to avoid sending frames to worker too often
+        self._decode_pending = False  # whether a frame is currently being processed
+        self._generation = 0  # track state, detect outdated processing results
+        # manage delays between frame processing
+        # (pause between result end of one processing and start of next)
+        self._since_last_decode = QElapsedTimer()
+        self._since_last_decode.start()
+
+        # Qt Camera Interface
         self.media_devices = QMediaDevices()
         self.capture_session = QMediaCaptureSession()
         self.video_sink = QVideoSink()
@@ -153,68 +144,76 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         self.capture_session.setVideoSink(self.video_sink)
         self.video_sink.videoFrameChanged.connect(self.on_video_frame)
 
-        self.camera: QCamera | None = None
+        # object for keeping track of user-selected camera
         self.current_camera_info: CameraInfo | None = None
+        # Qt camera interface object
+        self.camera: QCamera | None = None
 
         # Camera list changes when devices are plugged/unplugged.
         self.media_devices.videoInputsChanged.connect(self.search_for_cameras)
         self.search_for_cameras()
 
+        app.aboutToQuit.connect(self.shutdown)
+
+        # mainly needed to set layout on first startup
+        self.check_layout_timer = QTimer(self)
+        self.check_layout_timer.setInterval(QR_REFRESH_DELAY_MS)
+        self.check_layout_timer.timeout.connect(self.relayout_if_needed)
+        self.check_layout_timer.start()
+
+        self.apply_scanned_data(self.paste_from_clipoard())
+        self.text_txbx.setFocus()
+
         print("ready")
 
-    def on_camera_error(self, *args, **kwargs):
-        print("CAMERA ERROR:")
-        for arg in args:
-            print(arg)
-        for key, value in kwargs.values():
-            print(key)
-            print(value)
-        print("")
-
     def is_scanning_enabled(self) -> bool:
+        """Check whether we should be currently scanning with the camera."""
         return self.enable_scanner_chckbx.isChecked()
 
     def on_checkbox_changed(self, e):
         print("Checkbox changed.")
-        with self.qr_code_lock:
-            if not self.is_scanning_enabled():
-                self.scanner_video_lbl.clear()
-                self.stop_camera()
-            else:
-                self.search_for_cameras()
+        self._generation += 1
+        if not self.is_scanning_enabled():
+            self.scanner_video_lbl.clear()
+            self.stop_camera()
+        else:
+            self.search_for_cameras()
+
+    # ------------------------------------------------------------------
+    # Text and QR code generation
+    # ------------------------------------------------------------------
 
     def text_changed(self, _=None):
+        """Eventhandler for edits to the QR data text box."""
         if self.text_txbx.toPlainText() != self.data:
-            with self.text_lock:
-                self.data = self.text_txbx.toPlainText()
-                self.update_qr_code_sig.emit()
+            self.data = self.text_txbx.toPlainText()
+            self.qr_refresh_timer.start()
 
-    def update_text(self):
-        self.text_txbx.setPlainText(self.data)
+    def refresh_qr_code(self):
+        """Regenerate the displayed QR code, unless nothing relevant changed."""
+        size = min(
+            self.qr_code_inner_frm.height(),
+            self.qr_code_inner_frm.width(),
+        )
+        cache_key = (self.data, size)
+        if cache_key == self._qr_cache_key:
+            return
+        self._qr_cache_key = cache_key
 
-    def sig_update_qr_code(self):
-        self.update_qr_code()
-        # self.resizeEvent()
+        qr = build_qr_code(self.data)
+        image = qr_matrix_to_qimage(qr.get_matrix(), size)
+        self.qr_code_lbl.setPixmap(QPixmap.fromImage(image))
 
-    def update_qr_code(self):
-        qr_code = self.generate_qr_code(self.data)
-
-        image = ImageQt((qr_code.get_image()))
-        self.qr_code_lbl.setPixmap(QtGui.QPixmap.fromImage(image))
+    # ------------------------------------------------------------------
+    # Cameras
+    # ------------------------------------------------------------------
 
     def list_cameras(self) -> list[CameraInfo]:
-        """Return cameras currently available through Qt Multimedia."""
+        """Get the cameras currently available through Qt Multimedia."""
         return [CameraInfo(device) for device in QMediaDevices.videoInputs()]
 
-    def change_camera(self):
-        button = self.sender()
-        self.current_camera_info = button.camera_info
-
-        self.start_camera(self.current_camera_info)
-
-        self.enable_scanner_chckbx.setChecked(True)
-
     def search_for_cameras(self):
+        """Start a camera after searching availability and updating GUI."""
         print("Enumerating cameras...")
         cameras = self.list_cameras()
 
@@ -229,7 +228,17 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         self.update_camera_list(cameras)
         self.start_camera(self.current_camera_info)
 
-    def start_camera(self, camera_info: CameraInfo):
+    def change_camera(self):
+        """Eventhandler for user selecting a camera radio button"""
+        button = self.sender()
+        self.current_camera_info = button.camera_info
+
+        self.start_camera(self.current_camera_info)
+
+        self.enable_scanner_chckbx.setChecked(True)
+
+    def start_camera(self, camera_info: CameraInfo | None):
+        """Start scanning using the given camera."""
         if not camera_info:
             return
 
@@ -239,6 +248,7 @@ class ScanGen(QMainWindow, Ui_MainWindow):
 
         print("Starting camera...")
         try:
+            self._generation += 1
             self.camera = QCamera(camera_info.device)
 
             self.capture_session.setCamera(self.camera)
@@ -246,13 +256,15 @@ class ScanGen(QMainWindow, Ui_MainWindow):
             self.camera.errorOccurred.connect(self.on_camera_error)
 
             self.camera.start()
-        except:
-            print("FAILED")
+        except Exception as e:
+            print("FAILED:", e)
 
     def stop_camera(self):
+        """Stop scanning with the camera."""
         if self.camera is not None:
             try:
                 print("Stopping camera...")
+                self._generation += 1
                 self.camera.stop()
                 self.capture_session.setCamera(None)
                 self.camera.deleteLater()
@@ -261,60 +273,27 @@ class ScanGen(QMainWindow, Ui_MainWindow):
                 print(e)
 
     def pause_camera(self):
-        self.camera.stop()
+        """Pause scanning and camera usage, remaining ready to resume."""
+        if self.camera:
+            self.camera.stop()
 
     def resume_camera(self):
+        """Resume scanning after having paused."""
         if self.camera:
             self.camera.start()
 
-    def video_frame_to_cv(self, frame):
-        if frame.isValid() is False:
-            return None
-
-        image = frame.toImage()
-
-        if image.isNull():
-            return None
-
-        image = image.convertToFormat(QImage.Format.Format_RGBA8888)
-
-        width = image.width()
-        height = image.height()
-
-        ptr = image.bits()
-        ptr.setsize(image.sizeInBytes())
-
-        array = np.frombuffer(
-            ptr,
-            dtype=np.uint8,
-        ).reshape((height, width, 4))
-
-        # QImage owns the memory, so make a copy before the QImage
-        # can disappear.
-        return cv2.cvtColor(
-            array.copy(),
-            cv2.COLOR_RGBA2BGR,
-        )
-
-    def on_video_frame(self, frame):
-        if self.video_frame_lock.locked():
-            return
-        with self.video_frame_lock:
-            self.resize_if_needed()
-
-            if not self.is_scanning_enabled():
-                return
-
-            image = self.video_frame_to_cv(frame)
-
-            if image is None:
-                return
-
-            with self.qr_code_lock:
-                self.process_image(image)
-            sleep(0.05)  # reduce CPU usage
+    def on_camera_error(self, *args, **kwargs):
+        """Eventhandler for camera errors."""
+        print("CAMERA ERROR:")
+        for arg in args:
+            print(arg)
+        for key, value in kwargs.items():
+            print(key)
+            print(value)
+        print("")
 
     def update_camera_list(self, cameras: list[CameraInfo]):
+        """Update GUI radio buttons for user camera selection."""
         for radio_button in self.radio_buttons:
             radio_button.deleteLater()
 
@@ -336,91 +315,84 @@ class ScanGen(QMainWindow, Ui_MainWindow):
             self.left_frm_lyt.addWidget(radio_button)
             self.radio_buttons.append(radio_button)
 
-    def process_image(self, image):
-        result = qr_decoder(image)
-        if result is not None:
-            image = result["image"]
-            data = result["data"].decode()
-            with self.text_lock:
-                if data != self.data:
-                    self.data = data
-                    self.update_text_sig.emit()
-                    self.update_qr_code_sig.emit()
-                    Thread(target=self.run_qr_actions, args=()).start()
-        camera_image = convert_cv_qt(
+    # ------------------------------------------------------------------
+    # Frame pipeline
+    # ------------------------------------------------------------------
+
+    def on_video_frame(self, frame):
+        """Hand the frame to the worker thread or drop frame.
+
+        This runs in the Qt event loop, so it must stay cheap: no decoding,
+        no relayout.
+        """
+        # drop frame if an older frame is still being processed
+        if self.closing or self._decode_pending:
+            return
+        if self._since_last_decode.elapsed() < DECODE_INTERVAL_MS:
+            return
+        if not self.is_scanning_enabled() or not frame.isValid():
+            return
+
+        image = frame.toImage()
+        if image.isNull():
+            return
+
+        # Detach from the video frame's mapped buffer before the image
+        # crosses a thread boundary.
+        image = image.copy()
+
+        self._decode_pending = True
+        self.frame_ready.emit(
             image,
             self.scanner_video_lbl.width() - 5,
             self.scanner_video_lbl.height() - 5,
+            self._generation,
         )
-        self.scanner_video_lbl.setPixmap(camera_image)
 
-        return result
+    @pyqtSlot(QImage, object, int)
+    def on_frame_processed(self, image: QImage, data, generation: int):
+        """Handle result of analysed frame from from worker thread."""
+        self._decode_pending = False
+        self._since_last_decode.restart()
 
-    def run_qr_actions(self):
-        # COPY
+        if self.closing or generation != self._generation:
+            return  # stale: the camera or the checkbox changed meanwhile
+        if not self.is_scanning_enabled():
+            return
+
+        self.scanner_video_lbl.setPixmap(QPixmap.fromImage(image))
+
+        self.apply_scanned_data(data)
+
+    def apply_scanned_data(self, data: str):
+        """Adopt a freshly scanned payload."""
+        if data is None or data == self.data:
+            return
+        self.data = data
+
+        # Blocking the signal is the explicit version of what the old
+        # text-equality check was doing by accident: stop setPlainText from
+        # bouncing back through text_changed.
+        with QSignalBlocker(self.text_txbx):
+            self.text_txbx.setPlainText(data)
+
+        self.refresh_qr_code()
+
+        # QClipboard must only be touched from the GUI thread.
         try:
-            # pyperclip.copy(self.data)
-            self.copy_to_clipboard(self.data)
+            self.copy_to_clipboard(data)
         except Exception as e:
             print(e)
 
-        # WIFI analysis
-        try:
-            elements = [e.split(":") for e in self.data.split(";")]
-            if (
-                len(elements) > 2
-                and elements[0][0] == "WIFI"
-                and elements[0][1] == "S"
-                and elements[1][0] == "T"
-                and elements[2][0] == "P"
-            ):
-                ssid = elements[0][2]
-                auth_type = elements[1][1]
-                password = elements[2][1]
+        # Everything else is slow and Qt-free, so it goes to the thread pool.
+        QThreadPool.globalInstance().start(QrActionsRunnable(data))
 
-                try:
-                    connect_to_wifi_pywifi(ssid, auth_type, password)
-                except Exception:
-                    # handling permission denied error on linux
-                    if platform.system() == "Linux":
-                        connect_to_wifi_dbus(ssid, auth_type, password)
-        except Exception as e:
-            import traceback
+    # ------------------------------------------------------------------
+    # File load / save
+    # ------------------------------------------------------------------
 
-            traceback.print_exc()
-            print(e)
-
-        try:
-            if is_website(self.data):
-                webbrowser.open_new_tab(self.data)
-        except Exception as e:
-            print(e)
-
-    def generate_qr_code(self, text):
-        qr = qrcode.QRCode(
-            version=1,
-            error_correction=qrcode.constants.ERROR_CORRECT_L,
-            box_size=3,
-            border=10,  # number of pixels is  this * box_size
-        )
-        qr.add_data(text)  # give QRCode object our text to encode
-        qr.make(fit=True)  # generate QR code from our text
-        # we would like our QR code to be about as high as the camera image displayed
-        desired_width = min(
-            self.qr_code_inner_frm.height(),
-            self.qr_code_inner_frm.width(),
-        )
-        self.qr_code_width_current = desired_width
-
-        # if self.qr_code_width_desired != self.qr_code_width_current:
-        #     self.resizeEvent()
-        # get the number of squares along an edge of the QR code
-        qr_height_squares = len(qr.get_matrix())
-        # calculate how many pixels should be used to display one square of the QR code
-        qr.box_size = max(1, int((desired_width - 30) / (qr_height_squares))) + 1
-        return qr.make_image()  # generate and return QR code image
-
-    def ask_load_qr_file(self, eventargs):
+    def ask_load_qr_file(self, eventargs=None):
+        """Allow user to select file for loading."""
         scanner_active = self.is_scanning_enabled()
         if scanner_active:
             self.pause_camera()
@@ -445,12 +417,14 @@ class ScanGen(QMainWindow, Ui_MainWindow):
             return
         self.load_qr_file(filepath)
 
-    def on_qr_file_edit(self, eventargs):
+    def on_qr_file_edit(self, eventargs=None):
+        """Handle edits to loaded QR file text box."""
         filepath = self.loaded_qr_file_lndt.text()
         if filepath != self.loaded_qr_filepath:
             self.load_qr_file(filepath)
 
     def load_qr_file(self, filepath: str):
+        """Load and process the given image file."""
         if not (filepath and os.path.exists(filepath)):
             return
 
@@ -458,35 +432,31 @@ class ScanGen(QMainWindow, Ui_MainWindow):
 
         self.enable_scanner_chckbx.setChecked(False)
 
-        try:
-            with Image.open(filepath) as image:
-                # Convert formats/modes such as RGBA, palette, grayscale, etc.
-                # into something pyzbar can reliably consume.
-                _image = image.convert("RGB")
-                image = np.array(_image)
-
-        except (UnidentifiedImageError, OSError) as exc:
+        image = QImage(filepath)
+        if image.isNull():
             QMessageBox.warning(
                 self,
                 "Unable to Read Image",
-                f"The selected file could not be opened as an image:\n\n{exc}",
+                f"The selected file could not be opened as an image:\n\n{filepath}",
             )
             return
 
-        except Exception as exc:
-            QMessageBox.warning(
-                self,
-                "QR Code Error",
-                f"The QR code could not be decoded:\n\n{exc}",
-            )
-            return
-        with self.qr_code_lock:
-            success = self.process_image(image)
-            print("Loaded QR from Image File!")
-            with self.text_lock:
-                self.loaded_qr_file_lndt.setText(filepath)
+        # A one-shot, user-initiated decode: cheap enough to do inline rather
+        # than round-tripping through the worker thread.
+        symbol, scale = decode_image(image)
+        display = build_display(
+            image,
+            self.scanner_video_lbl.width() - 5,
+            self.scanner_video_lbl.height() - 5,
+            symbol,
+            scale,
+        )
+        self.scanner_video_lbl.setPixmap(QPixmap.fromImage(display))
 
-        if success is None:
+        with QSignalBlocker(self.loaded_qr_file_lndt):
+            self.loaded_qr_file_lndt.setText(filepath)
+
+        if symbol is None:
             QMessageBox.information(
                 self,
                 "QR Code",
@@ -494,9 +464,13 @@ class ScanGen(QMainWindow, Ui_MainWindow):
             )
             return
 
-    def save_qr_file(self, eventargs):
-        """Saves the currently displayed QR-Code to a file,
-        after opening a file dialog asking the user for the file path"""
+        print("Loaded QR from Image File!")
+        data = symbol.data.decode(errors="replace")
+        if data != self.data:
+            self.apply_scanned_data(data)
+
+    def save_qr_file(self, eventargs=None):
+        """Offer user to save the currently displayed QR-Code to a file."""
         qr = qrcode.QRCode(
             version=1,
             error_correction=qrcode.constants.ERROR_CORRECT_L,
@@ -526,35 +500,65 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         if scanner_active:
             self.resume_camera()
 
+    # ------------------------------------------------------------------
+    # Lifecycle and layout
+    # ------------------------------------------------------------------
+
     def closeEvent(self, event):
-        self.closing = True
+        self.shutdown()
         event.accept()
+
+    def shutdown(self):
+        """Tear down the camera and the worker thread. Idempotent.
+
+        Also wired to QApplication.aboutToQuit, so the worker thread is joined
+        even when the app exits without a closeEvent.
+        """
+        if self.closing:
+            return
+        self.closing = True
+        self.qr_refresh_timer.stop()
+
+        try:
+            self.video_sink.videoFrameChanged.disconnect(self.on_video_frame)
+        except TypeError:
+            pass  # already disconnected
+
+        self.stop_camera()
+
+        self.worker_thread.quit()
+        self.worker_thread.wait(2000)
+        QThreadPool.globalInstance().waitForDone(1000)
 
     def copy_to_clipboard(self, text: str):
         self.qapplication.clipboard().setText(text)
 
-    def resize_if_needed(self):
-        resize_needed = self.qr_code_width_desired != self.qr_code_width_current
-        if not resize_needed:
-            if self.layout_portrait:
-                frame_width = self.get_frame_width()
-                resize_needed = self.left_frm.width() != (frame_width)
-            else:  # landscape layout
-                frame_width = self.get_frame_width()
-                resize_needed = self.left_frm.width() != (frame_width)
-        if resize_needed:
-            self.resizeEvent()
+    def paste_from_clipoard(self) -> str:
+        return self.qapplication.clipboard().text()
 
     def get_frame_width(self):
+        """Get currently desired width of right_frm and left_frm."""
         if self.layout_portrait:
             frame_width = int(self.images_frm.width()) - 40
         else:  # landscape layout
             frame_width = int(self.images_frm.width() / 2) - 20
         return frame_width
 
-    def resizeEvent(self, _=None):
+    def relayout_if_needed(self) -> bool:
+        """Check whether we need to update the layout of GUI."""
+        relayout_needed = self.left_frm.width() != self.get_frame_width()
+        if relayout_needed:
+            # print("RELAYOUT")
+            self.apply_layout()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
         if self.closing:
             return
+        self.apply_layout()
+        self.qr_refresh_timer.start()
+
+    def apply_layout(self):
         self.text_txbx.setFixedHeight(self.height() // 6)
 
         if self.layout_portrait and self.width() > self.height() + 10:
@@ -562,59 +566,75 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         elif not self.layout_portrait and self.width() < self.height() - 10:
             self.layout_portrait = True
 
+        frame_width = self.get_frame_width()
+        self.left_frm.setFixedWidth(frame_width)
+        self.right_frm.setFixedWidth(frame_width)
+
         if self.layout_portrait:
-            frame_width = self.get_frame_width()
-            self.left_frm.setFixedWidth(frame_width)
-            self.qr_code_frm.setFixedHeight(int(self.height() / 3))
             if not self.right_frm_lyt.isEmpty():
                 self.right_frm_lyt.removeWidget(self.qr_code_frm)
                 self.left_frm_lyt.insertWidget(0, self.qr_code_frm)
                 self.right_frm.setVisible(False)
+                self.qr_code_frm.setMinimumHeight(0)
+                self.qr_code_frm.setMaximumHeight(16777215)
         else:  # landscape layout
-            frame_width = self.get_frame_width()
-            self.left_frm.setFixedWidth(frame_width)
-            self.right_frm.setFixedWidth(frame_width)
             if self.right_frm_lyt.isEmpty():
                 self.left_frm_lyt.removeWidget(self.qr_code_frm)
                 self.right_frm_lyt.addWidget(self.qr_code_frm)
                 self.right_frm.setVisible(True)
-            self.qr_code_frm.setFixedHeight(int(self.right_frm.height() - 40))
-
-        qr_code_width = min(
-            self.qr_code_inner_frm.width(), self.qr_code_inner_frm.height()
-        )
-        border = 0
-        self.qr_crop_frm.setFixedWidth(qr_code_width - border)
-        self.qr_crop_frm.setFixedHeight(qr_code_width - border)
-        self.qr_code_lbl.setFixedWidth = qr_code_width - border
-        self.qr_code_lbl.setFixedHeight(qr_code_width - border)
-        self.save_qr_btn.setFixedWidth(qr_code_width - border)
-        self.qr_code_width_desired = qr_code_width
-        if self.qr_code_width_desired != self.qr_code_width_current:
-            self.update_qr_code_sig.emit()
+            self.qr_code_frm.setFixedHeight(max(0, int(self.right_frm.height() - 40)))
 
 
-def convert_cv_qt(cv_img, width, height):
-    """Convert from an opencv image to QPixmap"""
-    rgb_image = cv2.cvtColor(cv_img, cv2.COLOR_BGR2RGB)
-    h, w, ch = rgb_image.shape
-    bytes_per_line = ch * w
-    convert_to_Qt_format = QtGui.QImage(
-        rgb_image.data, w, h, bytes_per_line, QtGui.QImage.Format.Format_RGB888
-    )
-    p = convert_to_Qt_format.scaled(width, height, Qt.AspectRatioMode.KeepAspectRatio)
-    return QPixmap.fromImage(p)
+class QrActionsRunnable(QRunnable):
+    """Runs the side effects of a scan off the GUI thread.
+
+    The payload is passed by value so this never reads shared state.
+    """
+
+    def __init__(self, data: str):
+        super().__init__()
+        self.data = data
+
+    def run(self):
+        run_qr_actions(self.data)
+
+
+def run_qr_actions(data: str):
+    # WIFI analysis
+    try:
+        elements = [e.split(":") for e in data.split(";")]
+        if (
+            len(elements) > 2
+            and elements[0][0] == "WIFI"
+            and elements[0][1] == "S"
+            and elements[1][0] == "T"
+            and elements[2][0] == "P"
+        ):
+            ssid = elements[0][2]
+            auth_type = elements[1][1]
+            password = elements[2][1]
+
+            try:
+                connect_to_wifi_pywifi(ssid, auth_type, password)
+            except Exception:
+                # handling permission denied error on linux
+                if platform.system() == "Linux":
+                    connect_to_wifi_dbus(ssid, auth_type, password)
+    except Exception as e:
+        import traceback
+
+        traceback.print_exc()
+        print(e)
+
+    try:
+        if is_website(data):
+            webbrowser.open_new_tab(data)
+    except Exception as e:
+        print(e)
 
 
 def is_website(text):
     return text.startswith("https://") or text.startswith("http://")
-
-
-def get_camera_name(camera_index):
-    if platform.system() == "Linux":
-        return ""
-    else:
-        return ""
 
 
 def main():
