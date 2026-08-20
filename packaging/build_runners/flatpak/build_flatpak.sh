@@ -58,7 +58,7 @@ REQS_EXCLUSIONS=$SCRIPT_DIR/requirements-exclusions.txt
 ## Flatpak MetaInfo XML
 # generate MetaInfo XML file from pyproject.toml
 METAINFO_FILE="$SCRIPT_DIR/metainfo/${APP_ID}.metainfo.xml"
-python "$SCRIPT_DIR/metainfo/generate_metainfo.py" "$PROJECT_DIR/pyproject.toml" "$APP_ID"  "$METAINFO_FILE" $SCRIPT_DIR/metainfo/pyproject-override.toml
+python "$SCRIPT_DIR/metainfo/generate_metainfo.py" "$PROJECT_DIR/pyproject.toml" "$APP_ID"  "$METAINFO_FILE"
 # validate MetaInfo XML file  
 flatpak run --command=flatpak-builder-lint org.flatpak.Builder appstream "$METAINFO_FILE" || true
 

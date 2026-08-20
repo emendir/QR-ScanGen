@@ -1,7 +1,7 @@
 #!/bin/bash
 
 APP_NAME="QR-ScanGen" # leave empty to read from pyproject.toml
-PYTHON_VERSION="3.12"
+PYTHON_VERSION="3.13"
 
 # the absolute path of this script's directory
 SCRIPT_DIR="$( cd -- "$(dirname "$0")" >/dev/null 2>&1 ; pwd -P )"
@@ -15,7 +15,7 @@ FLATPAK_BUILD_DIR_X86=$SCRIPT_DIR/build-dir-x86
 FLATPAK_STATE_DIR=$SCRIPT_DIR/.flatpak-builder
 FLATPAK_REPO_DIR="${FLATPAK_REPO_DIR:-}"
 
-PYTHON="${PYTHON:-python}"
+PYTHON="${PYTHON:-$(which python)}"
 echo "PYTHON"
 echo $PYTHON
 
@@ -67,8 +67,16 @@ file=${files[0]}
 filename=$(basename $file)
 APP_ID="${filename%.yml}" # Get the filename without the extension
 MANIFEST_FILE=$file
+METAINFO_FILE="$SCRIPT_DIR/metainfo/${APP_ID}.metainfo.xml"
 echo "APP ID: $APP_ID"
 echo "MANIFEST: $MANIFEST_FILE"
+echo "METAINFO: $METAINFO_FILE"
+
+## Flatpak MetaInfo XML
+# generate MetaInfo XML file from pyproject.toml
+$PYTHON "$SCRIPT_DIR/metainfo/generate_metainfo.py" "$PROJ_DIR/pyproject.toml" "$APP_ID"  "$METAINFO_FILE"
+# validate MetaInfo XML file  
+flatpak run --command=flatpak-builder-lint org.flatpak.Builder appstream "$METAINFO_FILE" || true
 
 ## Prerequisites
 flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
@@ -92,12 +100,12 @@ $GET_PYTHON_DEPS
 # Generate Flatpak modules from requirements files
 PYVER="${PYTHON_VERSION//./}"
 PY_REQS_MANIFEST=$MANIFEST_GEN_DIR/python3-modules-auto.yml
-# python -m req2flatpak --requirements-file $REQS_AUTO --target-platforms $PYVER-x86_64 $PYVER-aarch64 -o $PY_REQS_MANIFEST
+$PYTHON -m req2flatpak --requirements-file $REQS_AUTO --target-platforms $PYVER-x86_64 $PYVER-aarch64 -o $PY_REQS_MANIFEST
 
-flatpak_pip_generator \
-    --requirements-file "$REQS_AUTO" \
-    --yaml \
-    --output $PY_REQS_MANIFEST
+# flatpak_pip_generator \
+#     --requirements-file "$REQS_AUTO" \
+#     --yaml \
+#     --output $PY_REQS_MANIFEST
 
 # patch PY_REQS_MANIFEST
 sed -i 's/pip3 install/pip3 install --ignore-installed/g' $PY_REQS_MANIFEST
@@ -107,11 +115,6 @@ cd $PROJ_DIR
 flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest $MANIFEST_FILE || true
 
 
-## Flatpak MetaInfo XML
-# generate MetaInfo XML file from pyproject.toml
-python $SCRIPT_DIR/metainfo/generate_metainfo.py $PROJECT_DIR/pyproject.toml $APP_ID  "$MANIFEST_DIR/${APP_ID}.metainfo.xml" $SCRIPT_DIR/metainfo/pyproject-override.toml
-# validate MetaInfo XML file  
-flatpak run --command=flatpak-builder-lint org.flatpak.Builder appstream "${MANIFEST_DIR}/${APP_ID}.metainfo.xml" || true
 
 
 

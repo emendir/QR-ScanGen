@@ -3,3 +3,6 @@ PyQt6-Qt6
 PyQt6_sip
 meson
 meson-python
+
+sdbus-networkmanager; sys_platform == 'linux'
+comtypes; sys_platform == 'windows'
