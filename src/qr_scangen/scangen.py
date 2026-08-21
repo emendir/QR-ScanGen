@@ -70,11 +70,11 @@ class CameraInfo:
 
 
 abs_dir = os.path.join(os.path.abspath(os.path.dirname(__file__)))
-if os.path.exists(os.path.join(abs_dir, "ScanGen.ui")):
+if os.path.exists(os.path.join(abs_dir, "main_gui.ui")):
     os.chdir(abs_dir)
-    Ui_MainWindow, QMainWindow = loadUiType("ScanGen.ui")
+    Ui_MainWindow, QMainWindow = loadUiType("main_gui.ui")
 else:
-    from .ScanGen import Ui_MainWindow
+    from .main_gui import Ui_MainWindow
 
 
 class ScanGen(QMainWindow, Ui_MainWindow):
@@ -161,7 +161,13 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         self.check_layout_timer.timeout.connect(self.relayout_if_needed)
         self.check_layout_timer.start()
 
-        self.apply_scanned_data(self.paste_from_clipoard())
+        data = self.paste_from_clipoard()
+        if data:
+            self.data = data
+            with QSignalBlocker(self.text_txbx):
+                self.text_txbx.setPlainText(data)
+
+            self.refresh_qr_code()
         self.text_txbx.setFocus()
 
         print("ready")
