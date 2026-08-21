@@ -17,7 +17,7 @@ fi
 
 echo "$PROJ_DIR"
 
-PYTHON="${PYTHON:-$(python)}"
+PYTHON="${PYTHON:-$(which python)}"
 
 source "$PROJ_DIR/packaging/os_prereqs/os_package_utils.sh"
 source "$PROJ_DIR/packaging/os_prereqs/os_platform_info.sh"

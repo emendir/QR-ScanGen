@@ -1,1 +1,1 @@
-from .main import main
+from .scangen import main

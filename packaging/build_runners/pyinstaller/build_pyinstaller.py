@@ -31,7 +31,7 @@ ENTRY_POINT = os.path.join(SOURCE_DIR, "main.py")
 DIST_DIR = os.path.join(PROJ_DIR, "dist")
 assert os.path.exists(os.path.abspath(ENTRY_POINT)), "WRONG PROJECT PATH"
 
-ICON_PATH = os.path.join("src", "qr_scangen", "Icon.svg")
+ICON_PATH = os.path.join("packaging", "build_runners", "share", "qr-scangen.ico")
 assert os.path.exists(ICON_PATH)
 print("DIST_DIR", DIST_DIR)
 if not os.path.exists(DIST_DIR):

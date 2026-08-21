@@ -91,8 +91,8 @@ fi
 
 # sort $REQS_AUTO -o $REQS_AUTO
 
-pip install --upgrade pip
-pip install pipdeptree requirements-parser
+$PYTHON -m pip install --upgrade pip
+$PYTHON -m pip install pipdeptree requirements-parser
 
 # get packages needed in this venv that are not part of this project's requirements
 reqs_venv=$(mktemp)
@@ -108,7 +108,7 @@ filter_reqs $reqs_venv $REQS_AUTO $reqs_venv
 
 
 echo "Installing packages..."
-pip install --ignore-installed -r $REQS_AUTO
+$PYTHON -m pip install --ignore-installed -r $REQS_AUTO
 
 echo "Installed packages!"
 

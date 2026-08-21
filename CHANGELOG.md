@@ -1,3 +1,7 @@
+## v2.2.0 (2026-08-21)
+
+- Feature: on startup, generate QR code from text in clipboard
+
 ## v2.1.1 (2026-08-20)
 
 - Fix: fixed crash on zero cameras

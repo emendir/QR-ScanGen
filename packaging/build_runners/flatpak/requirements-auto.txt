@@ -8,7 +8,7 @@ pywifi==1.1.12
 pyzbar==0.1.9
 qrcode==8.2
 scikit-build==0.19.1
-sdbus==0.14.2
+sdbus==0.14.3
 sdbus-networkmanager==2.0.0
 setuptools==84.0.0
 wheel==0.48.0

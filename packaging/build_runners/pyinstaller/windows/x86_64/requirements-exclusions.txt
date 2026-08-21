@@ -2,9 +2,6 @@
 # Add packages that should be excluded from the Windows build
 
 
-PyQt6
-PyQt6-Qt6
-PyQt6_sip
 meson
 meson-python
 

@@ -1,2 +1,2 @@
 - [ ] debug file save not working properly on flatpak Ubuntu 26.04
-- [ ] fix binary build for windows
+    - probably a flatpak problem with FreeDesktop portal

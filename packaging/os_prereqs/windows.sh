@@ -89,13 +89,14 @@ print("Python version looks good.")
 print(platforms)
 EOF
 then
-    echo "ERROR: The PYTHON command ('$PYTHON') is not a Windows-native Python."
+    echo "ERROR: The PYTHON command ('$PYTHON') doesn't exist or is "
+    echo "       not a Windows-native Python."
     echo "       Pip will NOT be able to download prebuilt Windows wheels."
     echo ""
     echo "Detected environment: $("$PYTHON" -c 'import sys; print(sys.platform)')"
     echo ""
     echo "Fix:"
-    echo "  • Use a real Windows Python interpreter (e.g. C:/Users/.../python.exe)"
-    echo "  • Or export PYTHON=/c/Path/To/Windows/python.exe"
+    echo "  • Specify a real Windows Python interpreter, for example:"
+    echo "  • PYTHON=/c/Python313/python"
     exit 1
 fi

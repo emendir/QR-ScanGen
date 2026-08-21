@@ -59,13 +59,13 @@ sources:
   url: https://files.pythonhosted.org/packages/47/ef/53c5d9293d1d11ed4e682fdd7f32c776b79ee30f83757395db0d4d0f0276/scikit_build-0.19.1-py3-none-any.whl
   sha256: a4fa78a7222ca40d5e8bae6700514bbf7efea4346efd9fc1f8cfca837cd1de71
 - type: file
-  url: https://files.pythonhosted.org/packages/6b/e0/43d2c3e0cc6f6c345df5f3230e2a9c62bd8ae8608d401f582ccf943da14d/sdbus-0.14.2-cp39-abi3-manylinux_2_28_aarch64.whl
-  sha256: fbed8db91668ad537089c42a71d30e2472faa2e6616a461441ab0d51344a461c
+  url: https://files.pythonhosted.org/packages/c3/2f/cbe92d8b1f648a0a5a065a4f4732d3a0525db2e0a9e59c11b45029815d65/sdbus-0.14.3-cp39-abi3-manylinux_2_28_aarch64.whl
+  sha256: 4bb2f88f63ba16be9660450f054657391474f37cc3c4085daf421d68601f4bd9
   only-arches:
   - aarch64
 - type: file
-  url: https://files.pythonhosted.org/packages/0f/f8/416467419d3345763372aaa51ef389fc95d0bd210679561edb63daa49933/sdbus-0.14.2-cp39-abi3-manylinux_2_28_x86_64.whl
-  sha256: 8a64bbb6280104efeb24a9632a9ebd5504e9c9c1349594142bbe50e734f16c83
+  url: https://files.pythonhosted.org/packages/d5/7a/e0d331eb0894e015930e570e2a381b5afbfd06bff3df586eec89d97f70e1/sdbus-0.14.3-cp39-abi3-manylinux_2_28_x86_64.whl
+  sha256: 37615035d21d29b0fab0dd8c5f86b10f17e84d6126343302f7bf71ef8b0b9c5c
   only-arches:
   - x86_64
 - type: file

@@ -34,12 +34,27 @@ Scan and generate QR-codes
   </categories>
   <keywords>
     <keyword>QR</keyword>
-    <keyword>scan</keyword>
-    <keyword>generate</keyword>
-    <keyword>share</keyword>
-    <keyword>wifi</keyword>
+    <keyword>scanner</keyword>
+    <keyword>generator</keyword>
   </keywords>
   <releases>
+    <release version="2.2.0" date="2026-08-21">
+      <url type="details">https://example.org/changelog.html#version_2.2.0</url>
+      <description>
+        <ul>
+          <li>Feature: on startup, generate QR code from text in clipboard</li>
+        </ul>
+      </description>
+    </release>
+    <release version="2.1.1" date="2026-08-20">
+      <url type="details">https://example.org/changelog.html#version_2.1.1</url>
+      <description>
+        <ul>
+          <li>Fix: fixed crash on zero cameras</li>
+          <li>Fix: reduced load on CPU and improved GUI responsivity</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.1.0" date="2026-08-20">
       <url type="details">https://example.org/changelog.html#version_2.1.0</url>
       <description>
