@@ -3,7 +3,7 @@ Scan and generate QR-codes
 </summary>
 <screenshots>
   <screenshot type="default">
-    <image>https://raw.githubusercontent.com/emendir/QR-ScanGen/v1.4.2/docs/media/QR-ScanGen-Screenshot.png</image>
+    <image>https://raw.githubusercontent.com/emendir/QR-ScanGen/v2.2.1/docs/media/QR-ScanGen-Dark.png</image>
     <caption>screenshot of QR-ScanGen</caption>
   </screenshot>
 </screenshots>
@@ -17,3 +17,8 @@ Scan and generate QR-codes
   <keyword>scanner</keyword>
   <keyword>generator</keyword>
 </keywords>
+
+<branding>
+  <color type="primary" scheme_preference="light">#a0c800</color>
+  <color type="primary" scheme_preference="dark">#2d4100</color>
+</branding>

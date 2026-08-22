@@ -9,18 +9,19 @@ Scanned QR codes are automatically copied to clipboard, open websites & connect 
 
 Written in Python, using the Qt GUI framework.
 
-![](docs/media/QR-ScanGen-Screenshot.png)
+![](docs/media/QR-ScanGen-Dark.png)
 
 ## Features
 
-- scan and decode QR-code from camera to text
-- encode text to QR-code
+- scan QR-code, decode to text
+- generate QR code from text
+- save QR-code to file
+- load and decode QR-code code from file
 - scanning actions for recognised content:
     - auto-copy to clipboard
     - auto-open URLs in default browser
     - auto-connect to WiFi networks (Linux tested, Windows 10 tested, MacOS untested)
-- save QR-code image to file (click on it)
-- no unnecessary click-work for user, all features in one simple page
+- on startup, generate QR-code from text in clipboard
 
 ## Download and Installation
 
@@ -173,4 +174,4 @@ Formally, you may use this project under either the:
 ## Links
 
 This project's IPFS URL:  
-[ipns://k2k4r8nismm5mmgrox2fci816xvj4l4cudnuc55gkfoealjuiaexbsup#QR-ScanGen](https://ipfs.io/ipns/k2k4r8nismm5mmgrox2fci816xvj4l4cudnuc55gkfoealjuiaexbsup#QR-ScanGen)
+[ipns://k2k4r8nismm5mmgrox2fci816xvj4l4cudnuc55gkfoealjuiaexbsup/Projects/QR-ScanGen](https://emendir.tech/Projects/QR-ScanGen)
