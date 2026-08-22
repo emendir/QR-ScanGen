@@ -3,8 +3,12 @@ Scan and generate QR-codes
 </summary>
 <screenshots>
   <screenshot type="default">
-    <image>https://raw.githubusercontent.com/emendir/QR-ScanGen/v2.2.1/docs/media/QR-ScanGen-Dark.png</image>
+    <image>https://raw.githubusercontent.com/emendir/QR-ScanGen/v2.2.1/docs/media/QR-ScanGen-Light.png</image>
     <caption>screenshot of QR-ScanGen</caption>
+  </screenshot>
+  <screenshot>
+    <image>https://raw.githubusercontent.com/emendir/QR-ScanGen/v2.2.1/docs/media/QR-ScanGen-Dark.png</image>
+    <caption>screenshot of QR-ScanGen in Dark Theme</caption>
   </screenshot>
 </screenshots>
 <icon type="stock">tech.emendir.QR-ScanGen</icon>
