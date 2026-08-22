@@ -1,5 +1,3 @@
-<style>img { width: 100%;}</style>
-
 # QR ScanGen
 
 _A simple cross-platform QR code scanner and generator._
