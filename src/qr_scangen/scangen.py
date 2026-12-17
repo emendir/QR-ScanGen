@@ -561,7 +561,7 @@ class ScanGen(QMainWindow, Ui_MainWindow):
             return
         self.set_qr_data(data)
 
-        if self.config.clipboard.push_to_clipboard:
+        if self.config.clipboard.push_to_clipboard and self.can_push_to_clipboard():
             # QClipboard must only be touched from the GUI thread.
             try:
                 self.copy_to_clipboard(data)
@@ -704,6 +704,15 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         if self.config.clipboard.update_from_clipboard and self.isActiveWindow():
             self.clipboard_sync_timer.start()
 
+    def on_clipboard_data_changed(self):
+        # On Wayland, clipboard events are only authoritative while focused.
+        # An unfocused write is rejected by the compositor and Qt then emits
+        # dataChanged with the previous clipboard value; ignore such stale
+        # events (activation sync will re-check once focused).
+        if self.is_wayland() and not self.isActiveWindow():
+            return
+        self.sync_from_clipboard()
+
     def sync_from_clipboard(self):
         """Adopt clipboard text if it changed externally.
 
@@ -764,8 +773,22 @@ class ScanGen(QMainWindow, Ui_MainWindow):
             self.config.clipboard.update_from_clipboard
             and not self._clipboard_data_connected
         ):
-            self.qapplication.clipboard().dataChanged.connect(self.sync_from_clipboard)
+            self.qapplication.clipboard().dataChanged.connect(
+                self.on_clipboard_data_changed
+            )
             self._clipboard_data_connected = True
+
+    def is_wayland(self) -> bool:
+        return self.qapplication.platformName().startswith("wayland")
+
+    def can_push_to_clipboard(self) -> bool:
+        """Whether the platform allows writing the clipboard right now.
+
+        Wayland only lets the focused client set the selection. Attempting it
+        while unfocused causes Qt to lose ownership and report the old
+        clipboard contents as changed, which would fight with scanned data.
+        """
+        return not self.is_wayland() or self.isActiveWindow()
 
     def copy_to_clipboard(self, text: str):
         clipboard = self.qapplication.clipboard()

@@ -37,15 +37,29 @@ Scan and generate QR-codes
     <category>Utility</category>
   </categories>
   <keywords>
-    <keyword>QR</keyword>
+    <keyword>qr</keyword>
+    <keyword>code</keyword>
+    <keyword>scan</keyword>
     <keyword>scanner</keyword>
+    <keyword>generate</keyword>
     <keyword>generator</keyword>
+    <keyword>create</keyword>
+    <keyword>creator</keyword>
   </keywords>
   <branding>
     <color type="primary" scheme_preference="light">#a0c800</color>
     <color type="primary" scheme_preference="dark">#2d4100</color>
   </branding>
   <releases>
+    <release version="2.3.0" date="2026-12-17">
+      <url type="details">https://example.org/changelog.html#version_2.3.0</url>
+      <description>
+        <ul>
+          <li>Feature: configure camera preferences</li>
+          <li>Fix: On Wayland, generate QR code from clipboard immediately on startup was broken</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.2.0" date="2026-08-21">
       <url type="details">https://example.org/changelog.html#version_2.2.0</url>
       <description>

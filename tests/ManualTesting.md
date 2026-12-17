@@ -26,6 +26,9 @@
     - [ ] QR data updates to copied text
 - [ ] manually edit QR text, switch away and back without clipboard change
     - [ ] manual edit is not overwritten by stale clipboard
+- [ ] Wayland: copy externally, unfocus app, scan a QR code
+    - [ ] QR data stays on scanned data (no rapid switching)
+    - [ ] focusing app does not overwrite scanned data with old clipboard
 
 ## Settings Sidebar
 

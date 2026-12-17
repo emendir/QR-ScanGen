@@ -578,7 +578,7 @@ class SettingsPanel(QWidget):
         self.priority_list = ReorderListWidget()
         cameras_layout.addWidget(self.priority_list)
 
-        switch_label = QLabel("When a new camera is attached:")
+        switch_label = QLabel("Switch to new cameras:")
         style_heading(switch_label, 2)
         cameras_layout.addWidget(switch_label)
         self.switch_combo = QComboBox()
