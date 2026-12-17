@@ -48,6 +48,16 @@ QR_REFRESH_DELAY_MS = 30
 # (pause between result end of one processing and start of next)
 DECODE_INTERVAL_MS = 50  # valua >= 0
 
+# Clipboard integration flags. UPDATE_FROM_CLIPBOARD covers both startup
+# loading and runtime monitoring (clipboard -> app). PUSH_TO_CLIPBOARD gates
+# writing scanned/loaded payloads to the clipboard (app -> clipboard).
+UPDATE_FROM_CLIPBOARD = True
+PUSH_TO_CLIPBOARD = True
+
+# Give Wayland compositors a moment to deliver the clipboard selection offer
+# after the window is shown or activated.
+CLIPBOARD_ACTIVATION_DELAY_MS = 100
+
 
 @dataclass
 class CameraInfo:
@@ -161,19 +171,20 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         self.check_layout_timer.timeout.connect(self.relayout_if_needed)
         self.check_layout_timer.start()
 
-        # On Wayland the compositor only provides clipboard contents after the
-        # window has received keyboard focus, which happens after show().
-        # If the clipboard is empty now, keep listening until the window is
-        # activated and retry there.
-        self._startup_clipboard_pending = False
-        data = self.paste_from_clipoard()
-        if data:
-            self.apply_startup_clipboard_data(data)
-        else:
-            self._startup_clipboard_pending = True
+        # Clipboard integration. The last-seen value filters out our own
+        # clipboard writes and repeated or stale clipboard offers (notably on
+        # Wayland when the window is activated).
+        self._last_clipboard_text: str | None = None
+        self._clipboard_activation_connected = False
+        self.clipboard_sync_timer = QTimer(self)
+        self.clipboard_sync_timer.setSingleShot(True)
+        self.clipboard_sync_timer.setInterval(CLIPBOARD_ACTIVATION_DELAY_MS)
+        self.clipboard_sync_timer.timeout.connect(self.sync_from_clipboard)
+        if UPDATE_FROM_CLIPBOARD:
             self.qapplication.clipboard().dataChanged.connect(
-                self.on_clipboard_data_changed
+                self.sync_from_clipboard
             )
+            self.sync_from_clipboard()
         self.text_txbx.setFocus()
 
         print("ready")
@@ -200,6 +211,17 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         if self.text_txbx.toPlainText() != self.data:
             self.data = self.text_txbx.toPlainText()
             self.qr_refresh_timer.start()
+
+    def set_qr_data(self, data: str):
+        """Set the QR payload and refresh the UI immediately."""
+        self.data = data
+
+        # Blocking the signal stops setPlainText from bouncing back through
+        # text_changed.
+        with QSignalBlocker(self.text_txbx):
+            self.text_txbx.setPlainText(data)
+
+        self.refresh_qr_code()
 
     def refresh_qr_code(self):
         """Regenerate the displayed QR code, unless nothing relevant changed."""
@@ -380,21 +402,14 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         """Adopt a freshly scanned payload."""
         if data is None or data == self.data:
             return
-        self.data = data
+        self.set_qr_data(data)
 
-        # Blocking the signal is the explicit version of what the old
-        # text-equality check was doing by accident: stop setPlainText from
-        # bouncing back through text_changed.
-        with QSignalBlocker(self.text_txbx):
-            self.text_txbx.setPlainText(data)
-
-        self.refresh_qr_code()
-
-        # QClipboard must only be touched from the GUI thread.
-        try:
-            self.copy_to_clipboard(data)
-        except Exception as e:
-            print(e)
+        if PUSH_TO_CLIPBOARD:
+            # QClipboard must only be touched from the GUI thread.
+            try:
+                self.copy_to_clipboard(data)
+            except Exception as e:
+                print(e)
 
         # Everything else is slow and Qt-free, so it goes to the thread pool.
         QThreadPool.globalInstance().start(QrActionsRunnable(data))
@@ -518,54 +533,36 @@ class ScanGen(QMainWindow, Ui_MainWindow):
 
     def showEvent(self, event):
         super().showEvent(event)
-        if self._startup_clipboard_pending:
-            handle = self.windowHandle()
-            if handle is not None:
-                handle.activeChanged.connect(self.on_window_active_changed)
+        if not UPDATE_FROM_CLIPBOARD:
+            return
+        handle = self.windowHandle()
+        if handle is not None and not self._clipboard_activation_connected:
+            handle.activeChanged.connect(self.on_window_active_changed)
+            self._clipboard_activation_connected = True
+        # Retry after showing as well: on Wayland the window may already be
+        # active here, without emitting activeChanged again.
+        self.clipboard_sync_timer.start()
 
     def on_window_active_changed(self):
-        if not self._startup_clipboard_pending or not self.isActiveWindow():
+        if UPDATE_FROM_CLIPBOARD and self.isActiveWindow():
+            self.clipboard_sync_timer.start()
+
+    def sync_from_clipboard(self):
+        """Adopt clipboard text if it changed externally.
+
+        Also used for startup capture and as a Wayland activation retry.
+        Empty or non-text clipboard content is ignored so clearing the
+        clipboard does not clear the current QR data.
+        """
+        if self.closing or not UPDATE_FROM_CLIPBOARD:
             return
-        # Give the compositor a moment to deliver its clipboard selection
-        # offer, then stop waiting so later clipboard changes are not pasted.
-        QTimer.singleShot(100, self.finish_startup_clipboard_wait)
-
-    def on_clipboard_data_changed(self):
-        if not self._startup_clipboard_pending:
+        data = self.paste_from_clipboard()
+        if data == self._last_clipboard_text:
             return
-        data = self.paste_from_clipoard()
-        if data:
-            self.apply_startup_clipboard_data(data)
-            self.stop_startup_clipboard_wait()
-
-    def finish_startup_clipboard_wait(self):
-        if not self._startup_clipboard_pending:
+        self._last_clipboard_text = data
+        if not data or data == self.data:
             return
-        data = self.paste_from_clipoard()
-        if data:
-            self.apply_startup_clipboard_data(data)
-        self.stop_startup_clipboard_wait()
-
-    def apply_startup_clipboard_data(self, data: str):
-        self.data = data
-        with QSignalBlocker(self.text_txbx):
-            self.text_txbx.setPlainText(data)
-        self.refresh_qr_code()
-
-    def stop_startup_clipboard_wait(self):
-        self._startup_clipboard_pending = False
-        try:
-            self.qapplication.clipboard().dataChanged.disconnect(
-                self.on_clipboard_data_changed
-            )
-        except (TypeError, RuntimeError):
-            pass
-        handle = self.windowHandle()
-        if handle is not None:
-            try:
-                handle.activeChanged.disconnect(self.on_window_active_changed)
-            except (TypeError, RuntimeError):
-                pass
+        self.set_qr_data(data)
 
     def closeEvent(self, event):
         self.shutdown()
@@ -581,6 +578,7 @@ class ScanGen(QMainWindow, Ui_MainWindow):
             return
         self.closing = True
         self.qr_refresh_timer.stop()
+        self.clipboard_sync_timer.stop()
 
         try:
             self.video_sink.videoFrameChanged.disconnect(self.on_video_frame)
@@ -594,9 +592,14 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         QThreadPool.globalInstance().waitForDone(1000)
 
     def copy_to_clipboard(self, text: str):
-        self.qapplication.clipboard().setText(text)
+        clipboard = self.qapplication.clipboard()
+        # Record before setText so an immediate dataChanged is ignored, and
+        # read back afterwards to capture any platform normalisation.
+        self._last_clipboard_text = text
+        clipboard.setText(text)
+        self._last_clipboard_text = clipboard.text()
 
-    def paste_from_clipoard(self) -> str:
+    def paste_from_clipboard(self) -> str:
         return self.qapplication.clipboard().text()
 
     def get_frame_width(self):
