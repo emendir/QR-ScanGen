@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 ## This script is tested on Ubuntu-24 (not tested on a fresh installation ):
 

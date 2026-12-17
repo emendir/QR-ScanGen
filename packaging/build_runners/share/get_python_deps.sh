@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 ## This script generates a full list of python dependencies for this project
 ## as required for a specific packaging pipeline.
 ## The dependencies are listed with specific versions

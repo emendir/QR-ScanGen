@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 APP_NAME="QR-ScanGen" # leave empty to read from pyproject.toml
 PYTHON_VERSION="3.13"

@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Git clone a repo or ensure the given local repo is correctly configured.
 # See `./_utils/config.sh` for this script's parameters.
 

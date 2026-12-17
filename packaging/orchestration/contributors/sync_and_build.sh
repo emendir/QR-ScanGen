@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # See `./_utils/config.sh` for this script's parameters.
 
 # the absolute path of this script's directory
