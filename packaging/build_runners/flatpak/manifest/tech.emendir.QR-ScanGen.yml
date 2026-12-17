@@ -7,8 +7,8 @@ base-version: "6.11"
 command: qr-scangen
 rename-icon: Icon
 finish-args:
-  - --socket=wayland
-  - --socket=fallback-x11
+  - --socket=x11 # run through XWayland so focus claim and clipboard push work while unfocused
+  - --env=QT_QPA_PLATFORM=xcb
   - --share=ipc
   - --device=all # for camera via opencv
 build-options:

@@ -997,6 +997,7 @@ def main():
     app = QApplication(sys.argv)
     app.setOrganizationName("tech.emendir")
     app.setApplicationName("QR-ScanGen")
+    app.setDesktopFileName("tech.emendir.QR-ScanGen")
     main = ScanGen(app)
     main.show()
     sys.exit(app.exec())
