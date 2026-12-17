@@ -161,13 +161,19 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         self.check_layout_timer.timeout.connect(self.relayout_if_needed)
         self.check_layout_timer.start()
 
+        # On Wayland the compositor only provides clipboard contents after the
+        # window has received keyboard focus, which happens after show().
+        # If the clipboard is empty now, keep listening until the window is
+        # activated and retry there.
+        self._startup_clipboard_pending = False
         data = self.paste_from_clipoard()
         if data:
-            self.data = data
-            with QSignalBlocker(self.text_txbx):
-                self.text_txbx.setPlainText(data)
-
-            self.refresh_qr_code()
+            self.apply_startup_clipboard_data(data)
+        else:
+            self._startup_clipboard_pending = True
+            self.qapplication.clipboard().dataChanged.connect(
+                self.on_clipboard_data_changed
+            )
         self.text_txbx.setFocus()
 
         print("ready")
@@ -509,6 +515,57 @@ class ScanGen(QMainWindow, Ui_MainWindow):
     # ------------------------------------------------------------------
     # Lifecycle and layout
     # ------------------------------------------------------------------
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self._startup_clipboard_pending:
+            handle = self.windowHandle()
+            if handle is not None:
+                handle.activeChanged.connect(self.on_window_active_changed)
+
+    def on_window_active_changed(self):
+        if not self._startup_clipboard_pending or not self.isActiveWindow():
+            return
+        # Give the compositor a moment to deliver its clipboard selection
+        # offer, then stop waiting so later clipboard changes are not pasted.
+        QTimer.singleShot(100, self.finish_startup_clipboard_wait)
+
+    def on_clipboard_data_changed(self):
+        if not self._startup_clipboard_pending:
+            return
+        data = self.paste_from_clipoard()
+        if data:
+            self.apply_startup_clipboard_data(data)
+            self.stop_startup_clipboard_wait()
+
+    def finish_startup_clipboard_wait(self):
+        if not self._startup_clipboard_pending:
+            return
+        data = self.paste_from_clipoard()
+        if data:
+            self.apply_startup_clipboard_data(data)
+        self.stop_startup_clipboard_wait()
+
+    def apply_startup_clipboard_data(self, data: str):
+        self.data = data
+        with QSignalBlocker(self.text_txbx):
+            self.text_txbx.setPlainText(data)
+        self.refresh_qr_code()
+
+    def stop_startup_clipboard_wait(self):
+        self._startup_clipboard_pending = False
+        try:
+            self.qapplication.clipboard().dataChanged.disconnect(
+                self.on_clipboard_data_changed
+            )
+        except (TypeError, RuntimeError):
+            pass
+        handle = self.windowHandle()
+        if handle is not None:
+            try:
+                handle.activeChanged.disconnect(self.on_window_active_changed)
+            except (TypeError, RuntimeError):
+                pass
 
     def closeEvent(self, event):
         self.shutdown()
