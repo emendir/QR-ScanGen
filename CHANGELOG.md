@@ -2,6 +2,7 @@
 
 - Feature: persist clipboard flags, camera preferences, scanner state and window geometry to the XDG config directory
 - Feature: hideable settings sidebar to edit clipboard, startup priority, new-camera switching, camera preferences, and forget known cameras
+- Feature: larger unified typography and control sizing across the window, with a three-level heading hierarchy and a permanent drop slot for the Preferred camera bucket
 
 ## v2.2.0 (2026-08-21)
 

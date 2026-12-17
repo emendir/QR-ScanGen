@@ -40,6 +40,7 @@
 - [ ] drag camera within Preferred changes rank N..1 and persists
 - [ ] drag unrated camera into Preferred promotes it at drop rank
 - [ ] drag preferred camera into No preference demotes it to 0
+- [ ] Preferred bucket always has a blank drop slot before No preference
 - [ ] cannot drop a camera above the first pinned header; headers cannot be dragged
 - [ ] offline marker appears/disappears live on hot-plug/unplug
 - [ ] newly attached camera appears in No preference section live

@@ -7,7 +7,7 @@ signals so camera enumeration and clipboard listeners can react.
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QMimeData, QSignalBlocker, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QMimeData, QSize, QSignalBlocker, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QDrag, QIcon
 from PyQt6.QtWidgets import (
     QAbstractItemView,
@@ -29,6 +29,18 @@ from .config import (
     CameraPref,
     Config,
 )
+from .ui_theme import (
+    EMPTY_PREFERRED_HEIGHT,
+    HEADING_HEIGHTS,
+    LIST_ITEM_HEIGHT,
+    body_font,
+    heading_font,
+    list_item_font,
+    style_body,
+    style_button,
+    style_heading,
+    style_list,
+)
 
 PRIORITY_LABELS = {
     "highest_preference": "Highest camera preference",
@@ -47,6 +59,7 @@ NO_PREFERENCE_HEADER = "No preference"
 
 CAMERA_ID_ROLE = int(Qt.ItemDataRole.UserRole)
 HEADER_ROLE = CAMERA_ID_ROLE + 1
+PLACEHOLDER_ROLE = CAMERA_ID_ROLE + 2
 PRIORITY_VALUE_ROLE = CAMERA_ID_ROLE
 
 
@@ -76,6 +89,7 @@ class ReorderListWidget(QListWidget):
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self._dragging = False
+        style_list(self)
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
         self.setDefaultDropAction(Qt.DropAction.MoveAction)
@@ -101,9 +115,7 @@ class ReorderListWidget(QListWidget):
         row_height = self.sizeHintForRow(0)
         if row_height <= 0:
             row_height = self.fontMetrics().height() + 8
-        self.setFixedHeight(
-            count * row_height + 2 * self.frameWidth() + 4
-        )
+        self.setFixedHeight(count * row_height + 2 * self.frameWidth() + 4)
 
     def startDrag(self, supportedActions):
         self._dragging = True
@@ -137,10 +149,12 @@ class CameraBucketList(QListWidget):
         super().__init__(parent)
         self._active_id: str | None = None
         self._preferred_count = 0
+        self._no_preference_header_row = 1
         self._signature: tuple | None = None
         self._dragging = False
         self._drag_camera_id: str | None = None
 
+        style_list(self)
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
         self.setDefaultDropAction(Qt.DropAction.MoveAction)
@@ -158,8 +172,7 @@ class CameraBucketList(QListWidget):
     # Population
     # ------------------------------------------------------------------
 
-    @staticmethod
-    def _make_header(text: str) -> QListWidgetItem:
+    def _make_header(self, text: str) -> QListWidgetItem:
         item = QListWidgetItem(text)
         item.setFlags(
             item.flags()
@@ -169,14 +182,29 @@ class CameraBucketList(QListWidget):
                 | Qt.ItemFlag.ItemIsDropEnabled
             )
         )
-        font = item.font()
-        font.setBold(True)
-        item.setFont(font)
+        item.setFont(heading_font(3, self.font()))
+        item.setSizeHint(QSize(0, HEADING_HEIGHTS[3]))
         item.setData(HEADER_ROLE, True)
         return item
 
-    @staticmethod
+    def _make_placeholder(self) -> QListWidgetItem:
+        """Blank drop area between Preferred items and No preference."""
+        item = QListWidgetItem("")
+        item.setFlags(
+            item.flags()
+            & ~(
+                Qt.ItemFlag.ItemIsSelectable
+                | Qt.ItemFlag.ItemIsDragEnabled
+                | Qt.ItemFlag.ItemIsDropEnabled
+            )
+        )
+        item.setSizeHint(QSize(0, EMPTY_PREFERRED_HEIGHT))
+        item.setData(PLACEHOLDER_ROLE, True)
+        item.setToolTip("Drop cameras here to add them to Preferred")
+        return item
+
     def _make_camera(
+        self,
         cid: str,
         pref: CameraPref,
         offline: bool,
@@ -194,9 +222,30 @@ class CameraBucketList(QListWidget):
             | Qt.ItemFlag.ItemIsDragEnabled
             | Qt.ItemFlag.ItemIsDropEnabled
         )
+        item.setFont(list_item_font(self.font()))
+        item.setSizeHint(QSize(0, LIST_ITEM_HEIGHT))
         item.setData(CAMERA_ID_ROLE, cid)
         item.setToolTip(cid)
         return item
+
+    def _add_headers_and_items(
+        self,
+        preferred_header: QListWidgetItem,
+        no_pref_header: QListWidgetItem,
+        preferred_items: list[QListWidgetItem],
+        unrated_items: list[QListWidgetItem],
+    ):
+        self.addItem(preferred_header)
+        for item in preferred_items:
+            self.addItem(item)
+        self._preferred_count = len(preferred_items)
+        # Keep a permanent empty drop slot before the No preference header so
+        # the Preferred bucket always has a visible drop target at its end.
+        self.addItem(self._make_placeholder())
+        self._no_preference_header_row = self.count()
+        self.addItem(no_pref_header)
+        for item in unrated_items:
+            self.addItem(item)
 
     def populate(
         self,
@@ -212,11 +261,7 @@ class CameraBucketList(QListWidget):
         """
         self._active_id = active_id
         preferred = sorted(
-            (
-                (cid, pref)
-                for cid, pref in known_cams.items()
-                if pref.preference > 0
-            ),
+            ((cid, pref) for cid, pref in known_cams.items() if pref.preference > 0),
             key=lambda pair: (
                 -pair[1].preference,
                 pair[1].name.lower(),
@@ -224,11 +269,7 @@ class CameraBucketList(QListWidget):
             ),
         )
         unrated = sorted(
-            (
-                (cid, pref)
-                for cid, pref in known_cams.items()
-                if pref.preference <= 0
-            ),
+            ((cid, pref) for cid, pref in known_cams.items() if pref.preference <= 0),
             key=lambda pair: (pair[1].name.lower(), pair[0]),
         )
 
@@ -238,40 +279,42 @@ class CameraBucketList(QListWidget):
                 (cid, pref.name, pref.preference, cid in online_ids)
                 for cid, pref in preferred
             ),
-            tuple(
-                (cid, pref.name, cid in online_ids)
-                for cid, pref in unrated
-            ),
+            tuple((cid, pref.name, cid in online_ids) for cid, pref in unrated),
         )
-        expected_count = 2 + len(preferred) + len(unrated)
+        expected_count = 3 + len(preferred) + len(unrated)
         if signature == self._signature and self.count() == expected_count:
             return False
         self._signature = signature
 
         selected = self.selected_camera_id()
+        preferred_items: list[QListWidgetItem] = []
+        for cid, pref in preferred:
+            preferred_items.append(
+                self._make_camera(
+                    cid,
+                    pref,
+                    offline=cid not in online_ids,
+                    active=cid == active_id,
+                )
+            )
+        unrated_items: list[QListWidgetItem] = []
+        for cid, pref in unrated:
+            unrated_items.append(
+                self._make_camera(
+                    cid,
+                    pref,
+                    offline=cid not in online_ids,
+                    active=cid == active_id,
+                )
+            )
         with QSignalBlocker(self):
             self.clear()
-            self.addItem(self._make_header(PREFERRED_HEADER))
-            for cid, pref in preferred:
-                self.addItem(
-                    self._make_camera(
-                        cid,
-                        pref,
-                        offline=cid not in online_ids,
-                        active=cid == active_id,
-                    )
-                )
-            self._preferred_count = len(preferred)
-            self.addItem(self._make_header(NO_PREFERENCE_HEADER))
-            for cid, pref in unrated:
-                self.addItem(
-                    self._make_camera(
-                        cid,
-                        pref,
-                        offline=cid not in online_ids,
-                        active=cid == active_id,
-                    )
-                )
+            self._add_headers_and_items(
+                self._make_header(PREFERRED_HEADER),
+                self._make_header(NO_PREFERENCE_HEADER),
+                preferred_items,
+                unrated_items,
+            )
             self._restore_selection(selected)
         return True
 
@@ -329,9 +372,7 @@ class CameraBucketList(QListWidget):
         self.drag_started.emit()
         try:
             mime = QMimeData()
-            mime.setData(
-                "application/x-qr-scangen-camera", cid.encode("utf-8")
-            )
+            mime.setData("application/x-qr-scangen-camera", cid.encode("utf-8"))
             drag = QDrag(self)
             drag.setMimeData(mime)
             rect = self.visualItemRect(item)
@@ -371,24 +412,19 @@ class CameraBucketList(QListWidget):
                     items[cid] = item
 
             preferred_header = (
-                headers[0]
-                if len(headers) > 0
-                else self._make_header(PREFERRED_HEADER)
+                headers[0] if len(headers) > 0 else self._make_header(PREFERRED_HEADER)
             )
             no_pref_header = (
                 headers[1]
                 if len(headers) > 1
                 else self._make_header(NO_PREFERENCE_HEADER)
             )
-            self.addItem(preferred_header)
-            for cid in preferred_ids:
-                if cid in items:
-                    self.addItem(items[cid])
-            self._preferred_count = len(preferred_ids)
-            self.addItem(no_pref_header)
-            for cid in unrated_ids:
-                if cid in items:
-                    self.addItem(items[cid])
+            self._add_headers_and_items(
+                preferred_header,
+                no_pref_header,
+                [items[cid] for cid in preferred_ids if cid in items],
+                [items[cid] for cid in unrated_ids if cid in items],
+            )
             if select_id is not None:
                 self._restore_selection(select_id)
 
@@ -407,9 +443,10 @@ class CameraBucketList(QListWidget):
         if boundary <= 0:
             return None
         preferred_count = self._preferred_count
-        if boundary <= preferred_count + 1:
-            return True, boundary - 1
-        return False, boundary - (preferred_count + 2)
+        no_pref_header_row = self._no_preference_header_row
+        if boundary <= no_pref_header_row:
+            return True, min(boundary - 1, preferred_count)
+        return False, boundary - (no_pref_header_row + 1)
 
     def _camera_ids(self) -> tuple[list[str], list[str]]:
         preferred: list[str] = []
@@ -420,7 +457,7 @@ class CameraBucketList(QListWidget):
             cid = item.data(CAMERA_ID_ROLE) if item else None
             if isinstance(cid, str):
                 preferred.append(cid)
-        for row in range(preferred_count + 2, self.count()):
+        for row in range(self._no_preference_header_row + 1, self.count()):
             item = self.item(row)
             cid = item.data(CAMERA_ID_ROLE) if item else None
             if isinstance(cid, str):
@@ -517,27 +554,35 @@ class SettingsPanel(QWidget):
     # ------------------------------------------------------------------
 
     def _build_ui(self):
+        self.setFont(body_font(self.font()))
         layout = QVBoxLayout(self)
 
         clipboard_group = QGroupBox("Clipboard")
+        clipboard_group.setFont(heading_font(1, clipboard_group.font()))
         clipboard_layout = QVBoxLayout(clipboard_group)
         self.update_clipboard_chk = QCheckBox("Update from clipboard")
+        style_body(self.update_clipboard_chk)
         self.push_clipboard_chk = QCheckBox("Push scanned data to clipboard")
+        style_body(self.push_clipboard_chk)
         clipboard_layout.addWidget(self.update_clipboard_chk)
         clipboard_layout.addWidget(self.push_clipboard_chk)
         layout.addWidget(clipboard_group)
 
         cameras_group = QGroupBox("Cameras")
+        cameras_group.setFont(heading_font(1, cameras_group.font()))
         cameras_layout = QVBoxLayout(cameras_group)
 
-        cameras_layout.addWidget(
-            QLabel("Startup camera priority (top = first):")
-        )
+        priority_label = QLabel("Startup camera priority (top = first):")
+        style_heading(priority_label, 2)
+        cameras_layout.addWidget(priority_label)
         self.priority_list = ReorderListWidget()
         cameras_layout.addWidget(self.priority_list)
 
-        cameras_layout.addWidget(QLabel("When a new camera is attached:"))
+        switch_label = QLabel("When a new camera is attached:")
+        style_heading(switch_label, 2)
+        cameras_layout.addWidget(switch_label)
         self.switch_combo = QComboBox()
+        style_body(self.switch_combo)
         for value in SWITCH_TO_NEW_CAMS_VALUES:
             self.switch_combo.addItem(SWITCH_LABELS[value], value)
         self.switch_combo.setSizeAdjustPolicy(
@@ -546,24 +591,24 @@ class SettingsPanel(QWidget):
         self.switch_combo.setMinimumContentsLength(12)
         cameras_layout.addWidget(self.switch_combo)
 
-        cameras_layout.addWidget(QLabel("Camera preferences:"))
+        preferences_label = QLabel("Camera preferences:")
+        style_heading(preferences_label, 2)
+        cameras_layout.addWidget(preferences_label)
         self.camera_list = CameraBucketList()
         cameras_layout.addWidget(self.camera_list, 1)
 
         self.forget_btn = QPushButton("Forget selected")
+        style_button(self.forget_btn)
         self.forget_btn.setEnabled(False)
         cameras_layout.addWidget(self.forget_btn)
         layout.addWidget(cameras_group, 1)
 
         self.reset_btn = QPushButton("Reset to defaults")
+        style_button(self.reset_btn)
         layout.addWidget(self.reset_btn)
 
-        self.update_clipboard_chk.toggled.connect(
-            self._on_clipboard_toggled
-        )
-        self.push_clipboard_chk.toggled.connect(
-            self._on_clipboard_toggled
-        )
+        self.update_clipboard_chk.toggled.connect(self._on_clipboard_toggled)
+        self.push_clipboard_chk.toggled.connect(self._on_clipboard_toggled)
         self.priority_list.order_changed.connect(self._on_priority_reordered)
         self.switch_combo.currentIndexChanged.connect(self._on_switch_changed)
         self.camera_list.order_changed.connect(self._on_camera_order_changed)
@@ -602,17 +647,13 @@ class SettingsPanel(QWidget):
             self.update_clipboard_chk.setChecked(
                 self.config.clipboard.update_from_clipboard
             )
-            self.push_clipboard_chk.setChecked(
-                self.config.clipboard.push_to_clipboard
-            )
+            self.push_clipboard_chk.setChecked(self.config.clipboard.push_to_clipboard)
             switch_index = self.switch_combo.findData(
                 self.config.cameras.switch_to_new_cams
             )
             if switch_index >= 0:
                 self.switch_combo.setCurrentIndex(switch_index)
-            self._populate_priority_list(
-                self.config.cameras.startup_priority
-            )
+            self._populate_priority_list(self.config.cameras.startup_priority)
         finally:
             self._updating = False
         self._populate_camera_list()
@@ -627,9 +668,9 @@ class SettingsPanel(QWidget):
         with QSignalBlocker(self.priority_list):
             self.priority_list.clear()
             for value in values:
-                item = QListWidgetItem(
-                    PRIORITY_LABELS.get(value, value)
-                )
+                item = QListWidgetItem(PRIORITY_LABELS.get(value, value))
+                item.setFont(list_item_font(self.priority_list.font()))
+                item.setSizeHint(QSize(0, LIST_ITEM_HEIGHT))
                 item.setData(PRIORITY_VALUE_ROLE, value)
                 self.priority_list.addItem(item)
         self.priority_list.update_fixed_height()
@@ -648,18 +689,14 @@ class SettingsPanel(QWidget):
         self.forget_btn.setEnabled(enabled)
         if (
             self._active_camera_id is not None
-            and self.camera_list.selected_camera_id()
-            == self._active_camera_id
+            and self.camera_list.selected_camera_id() == self._active_camera_id
         ):
             self.forget_btn.setToolTip("The active camera cannot be forgotten")
         else:
             self.forget_btn.setToolTip("")
 
     def _any_dragging(self) -> bool:
-        return (
-            self.camera_list.is_dragging
-            or self.priority_list.is_dragging
-        )
+        return self.camera_list.is_dragging or self.priority_list.is_dragging
 
     def _on_drag_started(self):
         pass

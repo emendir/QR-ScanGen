@@ -38,6 +38,13 @@ from .config import Config
 from .frame_worker import FrameWorker, build_display, decode_image
 from .imaging import qr_matrix_to_qimage, build_qr_code
 from .settings_panel import SettingsPanel, get_gear_icon
+from .ui_theme import (
+    apply_application_font,
+    heading_font,
+    style_body,
+    style_button,
+    style_heading,
+)
 from .wifi_utils import connect_to_wifi_dbus, connect_to_wifi_pywifi
 
 if __file__ and os.path.exists(__file__):
@@ -111,9 +118,11 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         self.data = ""
         self.layout_portrait = False
 
+        apply_application_font(app)
         super(ScanGen, self).__init__()
         self.config = Config.load()
         self.setupUi(self)
+        self._apply_ui_fonts()
         if self.config.ui.window_geometry:
             try:
                 self.restoreGeometry(
@@ -221,6 +230,16 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         else:
             self.search_for_cameras()
 
+    def _apply_ui_fonts(self):
+        """Apply the shared typography/sizing scheme to the main window."""
+        style_heading(self.label)
+        self.label.setMaximumHeight(16777215)
+        style_button(self.load_qr_btn)
+        style_button(self.save_qr_btn)
+        style_body(self.enable_scanner_chckbx)
+        style_body(self.loaded_qr_file_lndt)
+        style_body(self.text_txbx)
+
     # ------------------------------------------------------------------
     # Settings sidebar
     # ------------------------------------------------------------------
@@ -263,12 +282,9 @@ class ScanGen(QMainWindow, Ui_MainWindow):
             self.settings_toggle_button.setToolButtonStyle(
                 Qt.ToolButtonStyle.ToolButtonTextOnly
             )
-            font = self.settings_toggle_button.font()
-            if font.pointSize() > 0:
-                font.setPointSize(font.pointSize() + 3)
-            else:
-                font.setPixelSize(18)
-            self.settings_toggle_button.setFont(font)
+            self.settings_toggle_button.setFont(
+                heading_font(1, self.settings_toggle_button.font())
+            )
         else:
             self.settings_toggle_button.setIcon(gear_icon)
         self.settings_toggle_button.clicked.connect(
@@ -492,6 +508,7 @@ class ScanGen(QMainWindow, Ui_MainWindow):
                 cam_info.name,
                 self.available_cams_frame,
             )
+            style_body(radio_button)
 
             radio_button.camera_info = cam_info
 
