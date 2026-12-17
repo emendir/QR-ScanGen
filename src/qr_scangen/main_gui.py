@@ -26,7 +26,9 @@ class Ui_MainWindow(object):
         self.images_frm_lyt = QtWidgets.QHBoxLayout(self.images_frm)
         self.images_frm_lyt.setObjectName("images_frm_lyt")
         self.left_frm = QtWidgets.QFrame(parent=self.images_frm)
-        sizePolicy = QtWidgets.QSizePolicy(QtWidgets.QSizePolicy.Policy.Fixed, QtWidgets.QSizePolicy.Policy.Preferred)
+        sizePolicy = QtWidgets.QSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Fixed, QtWidgets.QSizePolicy.Policy.Preferred
+        )
         sizePolicy.setHorizontalStretch(0)
         sizePolicy.setVerticalStretch(0)
         sizePolicy.setHeightForWidth(self.left_frm.sizePolicy().hasHeightForWidth())
@@ -45,7 +47,9 @@ class Ui_MainWindow(object):
         self.scanner_video_lbl.setObjectName("scanner_video_lbl")
         self.left_frm_lyt.addWidget(self.scanner_video_lbl)
         self.frame_2 = QtWidgets.QFrame(parent=self.left_frm)
-        sizePolicy = QtWidgets.QSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Fixed)
+        sizePolicy = QtWidgets.QSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Fixed
+        )
         sizePolicy.setHorizontalStretch(0)
         sizePolicy.setVerticalStretch(0)
         sizePolicy.setHeightForWidth(self.frame_2.sizePolicy().hasHeightForWidth())
@@ -71,7 +75,9 @@ class Ui_MainWindow(object):
         self.left_frm_lyt.addWidget(self.enable_scanner_chckbx)
         self.label = QtWidgets.QLabel(parent=self.left_frm)
         self.label.setEnabled(True)
-        sizePolicy = QtWidgets.QSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Fixed)
+        sizePolicy = QtWidgets.QSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Fixed
+        )
         sizePolicy.setHorizontalStretch(0)
         sizePolicy.setVerticalStretch(0)
         sizePolicy.setHeightForWidth(self.label.sizePolicy().hasHeightForWidth())
@@ -80,10 +86,14 @@ class Ui_MainWindow(object):
         self.label.setObjectName("label")
         self.left_frm_lyt.addWidget(self.label)
         self.available_cams_frame = QtWidgets.QFrame(parent=self.left_frm)
-        sizePolicy = QtWidgets.QSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Fixed)
+        sizePolicy = QtWidgets.QSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Fixed
+        )
         sizePolicy.setHorizontalStretch(0)
         sizePolicy.setVerticalStretch(0)
-        sizePolicy.setHeightForWidth(self.available_cams_frame.sizePolicy().hasHeightForWidth())
+        sizePolicy.setHeightForWidth(
+            self.available_cams_frame.sizePolicy().hasHeightForWidth()
+        )
         self.available_cams_frame.setSizePolicy(sizePolicy)
         self.available_cams_frame.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
         self.available_cams_frame.setFrameShadow(QtWidgets.QFrame.Shadow.Raised)
@@ -94,7 +104,9 @@ class Ui_MainWindow(object):
         self.left_frm_lyt.addWidget(self.available_cams_frame)
         self.images_frm_lyt.addWidget(self.left_frm)
         self.right_frm = QtWidgets.QFrame(parent=self.images_frm)
-        sizePolicy = QtWidgets.QSizePolicy(QtWidgets.QSizePolicy.Policy.Fixed, QtWidgets.QSizePolicy.Policy.Preferred)
+        sizePolicy = QtWidgets.QSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Fixed, QtWidgets.QSizePolicy.Policy.Preferred
+        )
         sizePolicy.setHorizontalStretch(0)
         sizePolicy.setVerticalStretch(0)
         sizePolicy.setHeightForWidth(self.right_frm.sizePolicy().hasHeightForWidth())
@@ -108,7 +120,10 @@ class Ui_MainWindow(object):
         self.right_frm_lyt.setSpacing(0)
         self.right_frm_lyt.setObjectName("right_frm_lyt")
         self.qr_code_frm = QtWidgets.QFrame(parent=self.right_frm)
-        sizePolicy = QtWidgets.QSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Preferred)
+        sizePolicy = QtWidgets.QSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Preferred,
+            QtWidgets.QSizePolicy.Policy.Preferred,
+        )
         sizePolicy.setHorizontalStretch(0)
         sizePolicy.setVerticalStretch(0)
         sizePolicy.setHeightForWidth(self.qr_code_frm.sizePolicy().hasHeightForWidth())
@@ -163,7 +178,9 @@ class Ui_MainWindow(object):
         self.verticalLayout_3.addWidget(self.qr_hcentre_frm)
         self.verticalLayout_2.addWidget(self.qr_code_inner_frm)
         self.frame = QtWidgets.QFrame(parent=self.qr_code_frm)
-        sizePolicy = QtWidgets.QSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Fixed)
+        sizePolicy = QtWidgets.QSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Fixed
+        )
         sizePolicy.setHorizontalStretch(0)
         sizePolicy.setVerticalStretch(0)
         sizePolicy.setHeightForWidth(self.frame.sizePolicy().hasHeightForWidth())
@@ -177,7 +194,9 @@ class Ui_MainWindow(object):
         self.horizontalLayout_4.setSpacing(0)
         self.horizontalLayout_4.setObjectName("horizontalLayout_4")
         self.save_qr_btn = QtWidgets.QPushButton(parent=self.frame)
-        sizePolicy = QtWidgets.QSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Fixed)
+        sizePolicy = QtWidgets.QSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Fixed
+        )
         sizePolicy.setHorizontalStretch(0)
         sizePolicy.setVerticalStretch(0)
         sizePolicy.setHeightForWidth(self.save_qr_btn.sizePolicy().hasHeightForWidth())
@@ -189,7 +208,9 @@ class Ui_MainWindow(object):
         self.images_frm_lyt.addWidget(self.right_frm)
         self.verticalLayout.addWidget(self.images_frm)
         self.text_txbx = QtWidgets.QPlainTextEdit(parent=self.centralwidget)
-        sizePolicy = QtWidgets.QSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Fixed)
+        sizePolicy = QtWidgets.QSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Fixed
+        )
         sizePolicy.setHorizontalStretch(0)
         sizePolicy.setVerticalStretch(0)
         sizePolicy.setHeightForWidth(self.text_txbx.sizePolicy().hasHeightForWidth())

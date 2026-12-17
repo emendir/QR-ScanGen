@@ -220,9 +220,7 @@ class Config:
             migrated = False
             if name and name_counts.get(name) == 1:
                 matches = [
-                    old_id
-                    for old_id, entry in known.items()
-                    if entry.name == name
+                    old_id for old_id, entry in known.items() if entry.name == name
                 ]
                 if len(matches) == 1:
                     old_id = matches[0]

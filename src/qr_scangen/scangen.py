@@ -126,7 +126,9 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         if self.config.ui.window_geometry:
             try:
                 self.restoreGeometry(
-                    QByteArray.fromBase64(self.config.ui.window_geometry.encode("ascii"))
+                    QByteArray.fromBase64(
+                        self.config.ui.window_geometry.encode("ascii")
+                    )
                 )
             except Exception as e:
                 print(f"Could not restore window geometry: {e}")
@@ -252,13 +254,9 @@ class ScanGen(QMainWindow, Ui_MainWindow):
             QDockWidget.DockWidgetFeature.DockWidgetClosable
             | QDockWidget.DockWidgetFeature.DockWidgetMovable
         )
-        self.settings_panel = SettingsPanel(
-            self.config, self.settings_dock
-        )
+        self.settings_panel = SettingsPanel(self.config, self.settings_dock)
         self.settings_dock.setWidget(self.settings_panel)
-        self.addDockWidget(
-            Qt.DockWidgetArea.RightDockWidgetArea, self.settings_dock
-        )
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.settings_dock)
         self.settings_dock.hide()
 
         self.settings_panel.clipboard_changed.connect(
@@ -267,9 +265,7 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         self.settings_panel.camera_settings_changed.connect(
             self.on_settings_camera_changed
         )
-        self.settings_panel.settings_reset.connect(
-            self.on_settings_reset
-        )
+        self.settings_panel.settings_reset.connect(self.on_settings_reset)
 
         self.settings_toggle_button = QToolButton(self)
         self.settings_toggle_button.setCheckable(True)
@@ -287,9 +283,7 @@ class ScanGen(QMainWindow, Ui_MainWindow):
             )
         else:
             self.settings_toggle_button.setIcon(gear_icon)
-        self.settings_toggle_button.clicked.connect(
-            self.set_settings_dock_visible
-        )
+        self.settings_toggle_button.clicked.connect(self.set_settings_dock_visible)
         self.menubar.setCornerWidget(
             self.settings_toggle_button, Qt.Corner.TopRightCorner
         )
@@ -305,20 +299,14 @@ class ScanGen(QMainWindow, Ui_MainWindow):
             with QSignalBlocker(self.settings_toggle_button):
                 self.settings_toggle_button.setChecked(visible)
 
-    def refresh_settings_panel(
-        self, cameras: list[CameraInfo] | None = None
-    ):
+    def refresh_settings_panel(self, cameras: list[CameraInfo] | None = None):
         """Sync the settings panel with current cameras / active camera."""
         if not hasattr(self, "settings_panel"):
             return
         if cameras is None:
             cameras = self.list_cameras()
         available = [(cam.key, cam.name) for cam in cameras]
-        active_id = (
-            self.current_camera_info.key
-            if self.current_camera_info
-            else None
-        )
+        active_id = self.current_camera_info.key if self.current_camera_info else None
         self.settings_panel.update_cameras(available, active_id)
 
     def on_settings_clipboard_changed(self):
@@ -402,9 +390,7 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         self._previous_cam_ids = {cam.key for cam in cameras}
 
         by_key = {cam.key: cam for cam in cameras}
-        current_id = (
-            self.current_camera_info.key if self.current_camera_info else None
-        )
+        current_id = self.current_camera_info.key if self.current_camera_info else None
         target_id = self.config.select_camera(available, current_id, newly_attached)
         target = by_key.get(target_id) if target_id else None
 
@@ -725,10 +711,7 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         Empty or non-text clipboard content is ignored so clearing the
         clipboard does not clear the current QR data.
         """
-        if (
-            self.closing
-            or not self.config.clipboard.update_from_clipboard
-        ):
+        if self.closing or not self.config.clipboard.update_from_clipboard:
             return
         data = self.paste_from_clipboard()
         if data == self._last_clipboard_text:
@@ -781,9 +764,7 @@ class ScanGen(QMainWindow, Ui_MainWindow):
             self.config.clipboard.update_from_clipboard
             and not self._clipboard_data_connected
         ):
-            self.qapplication.clipboard().dataChanged.connect(
-                self.sync_from_clipboard
-            )
+            self.qapplication.clipboard().dataChanged.connect(self.sync_from_clipboard)
             self._clipboard_data_connected = True
 
     def copy_to_clipboard(self, text: str):
