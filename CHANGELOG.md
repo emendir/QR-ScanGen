@@ -1,3 +1,7 @@
+## Unreleased
+
+- Feature: persist clipboard flags, camera preferences, scanner state and window geometry to the XDG config directory
+
 ## v2.2.0 (2026-08-21)
 
 - Feature: on startup, generate QR code from text in clipboard

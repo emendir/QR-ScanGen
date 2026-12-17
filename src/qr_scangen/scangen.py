@@ -1,5 +1,5 @@
 import os
-from PyQt6.QtCore import QElapsedTimer, pyqtSignal, pyqtSlot
+from PyQt6.QtCore import QByteArray, QElapsedTimer, pyqtSignal, pyqtSlot
 import platform
 import sys
 import webbrowser
@@ -30,6 +30,7 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.uic import loadUiType
 
+from .config import Config
 from .frame_worker import FrameWorker, build_display, decode_image
 from .imaging import qr_matrix_to_qimage, build_qr_code
 from .wifi_utils import connect_to_wifi_dbus, connect_to_wifi_pywifi
@@ -47,12 +48,6 @@ QR_REFRESH_DELAY_MS = 30
 # Additional delay between processing camera frames for CPU usage throttling.
 # (pause between result end of one processing and start of next)
 DECODE_INTERVAL_MS = 50  # valua >= 0
-
-# Clipboard integration flags. UPDATE_FROM_CLIPBOARD covers both startup
-# loading and runtime monitoring (clipboard -> app). PUSH_TO_CLIPBOARD gates
-# writing scanned/loaded payloads to the clipboard (app -> clipboard).
-UPDATE_FROM_CLIPBOARD = True
-PUSH_TO_CLIPBOARD = True
 
 # Give Wayland compositors a moment to deliver the clipboard selection offer
 # after the window is shown or activated.
@@ -72,6 +67,11 @@ class CameraInfo:
     @property
     def id(self) -> bytes:
         return bytes(self.device.id())
+
+    @property
+    def key(self) -> str:
+        """Stable string identifier used in persisted configuration."""
+        return self.id.hex()
 
     @property
     def resolution(self):
@@ -107,7 +107,15 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         self.layout_portrait = False
 
         super(ScanGen, self).__init__()
+        self.config = Config.load()
         self.setupUi(self)
+        if self.config.ui.window_geometry:
+            try:
+                self.restoreGeometry(
+                    QByteArray.fromBase64(self.config.ui.window_geometry.encode("ascii"))
+                )
+            except Exception as e:
+                print(f"Could not restore window geometry: {e}")
         bundle_dir = getattr(
             sys, "_MEIPASS", os.path.abspath(os.path.dirname(__file__))
         )
@@ -118,6 +126,7 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         self.save_qr_btn.clicked.connect(self.save_qr_file)
         self.load_qr_btn.clicked.connect(self.ask_load_qr_file)
         self.loaded_qr_file_lndt.textChanged.connect(self.on_qr_file_edit)
+        self.enable_scanner_chckbx.setChecked(self.config.ui.scanner_enabled)
         self.enable_scanner_chckbx.checkStateChanged.connect(self.on_checkbox_changed)
         self.loaded_qr_filepath = ""
 
@@ -160,6 +169,7 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         self.camera: QCamera | None = None
 
         # Camera list changes when devices are plugged/unplugged.
+        self._previous_cam_ids: set[str] | None = None
         self.media_devices.videoInputsChanged.connect(self.search_for_cameras)
         self.search_for_cameras()
 
@@ -180,7 +190,7 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         self.clipboard_sync_timer.setSingleShot(True)
         self.clipboard_sync_timer.setInterval(CLIPBOARD_ACTIVATION_DELAY_MS)
         self.clipboard_sync_timer.timeout.connect(self.sync_from_clipboard)
-        if UPDATE_FROM_CLIPBOARD:
+        if self.config.clipboard.update_from_clipboard:
             self.qapplication.clipboard().dataChanged.connect(
                 self.sync_from_clipboard
             )
@@ -196,7 +206,11 @@ class ScanGen(QMainWindow, Ui_MainWindow):
     def on_checkbox_changed(self, e):
         print("Checkbox changed.")
         self._generation += 1
-        if not self.is_scanning_enabled():
+        enabled = self.is_scanning_enabled()
+        if self.config.ui.scanner_enabled != enabled:
+            self.config.ui.scanner_enabled = enabled
+            self.config.save()
+        if not enabled:
             self.scanner_video_lbl.clear()
             self.stop_camera()
         else:
@@ -250,15 +264,37 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         """Start a camera after searching availability and updating GUI."""
         print("Enumerating cameras...")
         cameras = self.list_cameras()
+        available = [(cam.key, cam.name) for cam in cameras]
+        _new_ids, changed = self.config.sync_cameras(available)
 
-        if not cameras:
+        # Detect cameras attached since the previous enumeration. Skip on the
+        # first enumeration so startup selection follows startup_priority.
+        if self._previous_cam_ids is None:
+            newly_attached = []
+        else:
+            newly_attached = [
+                cam.key for cam in cameras if cam.key not in self._previous_cam_ids
+            ]
+        self._previous_cam_ids = {cam.key for cam in cameras}
+
+        by_key = {cam.key: cam for cam in cameras}
+        current_id = (
+            self.current_camera_info.key if self.current_camera_info else None
+        )
+        target_id = self.config.select_camera(available, current_id, newly_attached)
+        target = by_key.get(target_id) if target_id else None
+
+        if target is None:
             self.stop_camera()
             self.current_camera_info = None
-            print("No cameras found.")
+            if not cameras:
+                print("No cameras found.")
+        else:
+            self.current_camera_info = target
 
-        # Preserve the current camera if it still exists.
-        if not self.current_camera_info and len(cameras) > 0:
-            self.current_camera_info = cameras[0]
+        if changed:
+            self.config.save()
+
         self.update_camera_list(cameras)
         self.start_camera(self.current_camera_info)
 
@@ -277,6 +313,7 @@ class ScanGen(QMainWindow, Ui_MainWindow):
             return
 
         if self.camera and self.camera.cameraDevice().id() == camera_info.id:
+            self._record_last_used(camera_info.key)
             return
         self.stop_camera()
 
@@ -290,8 +327,15 @@ class ScanGen(QMainWindow, Ui_MainWindow):
             self.camera.errorOccurred.connect(self.on_camera_error)
 
             self.camera.start()
+            self._record_last_used(camera_info.key)
         except Exception as e:
             print("FAILED:", e)
+
+    def _record_last_used(self, cam_key: str):
+        """Persist the last successfully used camera identifier."""
+        if self.config.cameras.last_used_cam != cam_key:
+            self.config.cameras.last_used_cam = cam_key
+            self.config.save()
 
     def stop_camera(self):
         """Stop scanning with the camera."""
@@ -404,7 +448,7 @@ class ScanGen(QMainWindow, Ui_MainWindow):
             return
         self.set_qr_data(data)
 
-        if PUSH_TO_CLIPBOARD:
+        if self.config.clipboard.push_to_clipboard:
             # QClipboard must only be touched from the GUI thread.
             try:
                 self.copy_to_clipboard(data)
@@ -533,7 +577,7 @@ class ScanGen(QMainWindow, Ui_MainWindow):
 
     def showEvent(self, event):
         super().showEvent(event)
-        if not UPDATE_FROM_CLIPBOARD:
+        if not self.config.clipboard.update_from_clipboard:
             return
         handle = self.windowHandle()
         if handle is not None and not self._clipboard_activation_connected:
@@ -544,7 +588,7 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         self.clipboard_sync_timer.start()
 
     def on_window_active_changed(self):
-        if UPDATE_FROM_CLIPBOARD and self.isActiveWindow():
+        if self.config.clipboard.update_from_clipboard and self.isActiveWindow():
             self.clipboard_sync_timer.start()
 
     def sync_from_clipboard(self):
@@ -554,7 +598,10 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         Empty or non-text clipboard content is ignored so clearing the
         clipboard does not clear the current QR data.
         """
-        if self.closing or not UPDATE_FROM_CLIPBOARD:
+        if (
+            self.closing
+            or not self.config.clipboard.update_from_clipboard
+        ):
             return
         data = self.paste_from_clipboard()
         if data == self._last_clipboard_text:
@@ -565,8 +612,18 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         self.set_qr_data(data)
 
     def closeEvent(self, event):
+        self._save_window_geometry()
         self.shutdown()
         event.accept()
+
+    def _save_window_geometry(self):
+        try:
+            geometry = bytes(self.saveGeometry().toBase64()).decode("ascii")
+            if self.config.ui.window_geometry != geometry:
+                self.config.ui.window_geometry = geometry
+                self.config.save()
+        except Exception as e:
+            print(f"Could not save window geometry: {e}")
 
     def shutdown(self):
         """Tear down the camera and the worker thread. Idempotent.
@@ -705,6 +762,8 @@ def is_website(text):
 
 def main():
     app = QApplication(sys.argv)
+    app.setOrganizationName("tech.emendir")
+    app.setApplicationName("QR-ScanGen")
     main = ScanGen(app)
     main.show()
     sys.exit(app.exec())

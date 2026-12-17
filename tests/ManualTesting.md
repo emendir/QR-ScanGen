@@ -4,7 +4,7 @@
 - [ ] start with HTTPS URL in the clipboard
     - [ ] generates QR code for URL
     - [ ] doesn't open in web browser
-- [ ] start with `UPDATE_FROM_CLIPBOARD = False`
+- [ ] start with `clipboard.update_from_clipboard` set to `false` in the config file
     - [ ] does not read clipboard into QR data
 
 ## Runtime Behaviour
@@ -19,8 +19,8 @@
     - [ ] opens URL in web browser
 - [ ] external clipboard change updates QR text and code
 - [ ] own scan-to-clipboard write does not echo/reprocess
-- [ ] scan with `PUSH_TO_CLIPBOARD = False` leaves clipboard unchanged
-- [ ] external clipboard change with `UPDATE_FROM_CLIPBOARD = False` is ignored
+- [ ] scan with `clipboard.push_to_clipboard` set to `false` in the config file leaves clipboard unchanged
+- [ ] external clipboard change with `clipboard.update_from_clipboard` set to `false` is ignored
 - [ ] clearing clipboard or copying non-text does not clear QR data
 - [ ] copy externally while app is unfocused, then refocus app
     - [ ] QR data updates to copied text
