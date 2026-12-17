@@ -65,6 +65,9 @@ DECODE_INTERVAL_MS = 50  # valua >= 0
 # after the window is shown or activated.
 CLIPBOARD_ACTIVATION_DELAY_MS = 100
 
+# Delay before checking whether a clipboard write was accepted.
+CLIPBOARD_VERIFY_DELAY_MS = 100
+
 
 @dataclass
 class CameraInfo:
@@ -202,12 +205,18 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         # clipboard writes and repeated or stale clipboard offers (notably on
         # Wayland when the window is activated).
         self._last_clipboard_text: str | None = None
+        self._pending_clipboard_push: str | None = None
+        self._writing_clipboard = False
         self._clipboard_activation_connected = False
         self._clipboard_data_connected = False
         self.clipboard_sync_timer = QTimer(self)
         self.clipboard_sync_timer.setSingleShot(True)
         self.clipboard_sync_timer.setInterval(CLIPBOARD_ACTIVATION_DELAY_MS)
         self.clipboard_sync_timer.timeout.connect(self.sync_from_clipboard)
+        self.clipboard_verify_timer = QTimer(self)
+        self.clipboard_verify_timer.setSingleShot(True)
+        self.clipboard_verify_timer.setInterval(CLIPBOARD_VERIFY_DELAY_MS)
+        self.clipboard_verify_timer.timeout.connect(self.verify_clipboard_push)
         if self.config.clipboard.update_from_clipboard:
             self._ensure_clipboard_connection()
             self.sync_from_clipboard()
@@ -310,6 +319,8 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         self.settings_panel.update_cameras(available, active_id)
 
     def on_settings_clipboard_changed(self):
+        if not self.config.clipboard.push_to_clipboard:
+            self._clear_pending_clipboard_push()
         self._ensure_clipboard_connection()
 
     def on_settings_camera_changed(self):
@@ -336,11 +347,13 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         """Eventhandler for edits to the QR data text box."""
         if self.text_txbx.toPlainText() != self.data:
             self.data = self.text_txbx.toPlainText()
+            self._clear_pending_clipboard_push()
             self.qr_refresh_timer.start()
 
     def set_qr_data(self, data: str):
         """Set the QR payload and refresh the UI immediately."""
         self.data = data
+        self._clear_pending_clipboard_push()
 
         # Blocking the signal stops setPlainText from bouncing back through
         # text_changed.
@@ -560,13 +573,9 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         if data is None or data == self.data:
             return
         self.set_qr_data(data)
-
-        if self.config.clipboard.push_to_clipboard and self.can_push_to_clipboard():
-            # QClipboard must only be touched from the GUI thread.
-            try:
-                self.copy_to_clipboard(data)
-            except Exception as e:
-                print(e)
+        if not self.isActiveWindow():
+            self.claim_focus()
+        self.push_to_clipboard(data)
 
         # Everything else is slow and Qt-free, so it goes to the thread pool.
         QThreadPool.globalInstance().start(QrActionsRunnable(data))
@@ -690,26 +699,37 @@ class ScanGen(QMainWindow, Ui_MainWindow):
 
     def showEvent(self, event):
         super().showEvent(event)
-        if not self.config.clipboard.update_from_clipboard:
-            return
         handle = self.windowHandle()
         if handle is not None and not self._clipboard_activation_connected:
             handle.activeChanged.connect(self.on_window_active_changed)
             self._clipboard_activation_connected = True
         # Retry after showing as well: on Wayland the window may already be
         # active here, without emitting activeChanged again.
-        self.clipboard_sync_timer.start()
+        if self.config.clipboard.update_from_clipboard:
+            self.clipboard_sync_timer.start()
 
     def on_window_active_changed(self):
-        if self.config.clipboard.update_from_clipboard and self.isActiveWindow():
+        if not self.isActiveWindow():
+            return
+        if self.config.clipboard.update_from_clipboard:
             self.clipboard_sync_timer.start()
+            return
+        pending = self._pending_clipboard_push
+        if pending is not None and pending == self.data:
+            self._attempt_clipboard_push(pending)
 
     def on_clipboard_data_changed(self):
         # On Wayland, clipboard events are only authoritative while focused.
         # An unfocused write is rejected by the compositor and Qt then emits
         # dataChanged with the previous clipboard value; ignore such stale
         # events (activation sync will re-check once focused).
+        if self._writing_clipboard:
+            return
         if self.is_wayland() and not self.isActiveWindow():
+            return
+        if self._pending_clipboard_push is not None:
+            # Confirmation of our own writes happens through the verify timer,
+            # which runs after any deferred Wayland cancellation events.
             return
         self.sync_from_clipboard()
 
@@ -717,16 +737,31 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         """Adopt clipboard text if it changed externally.
 
         Also used for startup capture and as a Wayland activation retry.
-        Empty or non-text clipboard content is ignored so clearing the
-        clipboard does not clear the current QR data.
+        Empty or non-text clipboard content is ignored so it does not clear
+        the current QR data. A pending local push takes precedence over the
+        clipboard until it is confirmed on the clipboard.
         """
         if self.closing or not self.config.clipboard.update_from_clipboard:
             return
+        pending = self._pending_clipboard_push
+        if pending is not None:
+            if pending != self.data or not self.config.clipboard.push_to_clipboard:
+                self._clear_pending_clipboard_push()
+            else:
+                data = self.paste_from_clipboard()
+                if data == pending:
+                    self._confirm_clipboard_push(pending)
+                else:
+                    self._attempt_clipboard_push(pending)
+                return
+
         data = self.paste_from_clipboard()
+        if not data:
+            return
         if data == self._last_clipboard_text:
             return
         self._last_clipboard_text = data
-        if not data or data == self.data:
+        if data == self.data:
             return
         self.set_qr_data(data)
 
@@ -755,6 +790,7 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         self.closing = True
         self.qr_refresh_timer.stop()
         self.clipboard_sync_timer.stop()
+        self.clipboard_verify_timer.stop()
 
         try:
             self.video_sink.videoFrameChanged.disconnect(self.on_video_frame)
@@ -790,13 +826,68 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         """
         return not self.is_wayland() or self.isActiveWindow()
 
-    def copy_to_clipboard(self, text: str):
-        clipboard = self.qapplication.clipboard()
-        # Record before setText so an immediate dataChanged is ignored, and
-        # read back afterwards to capture any platform normalisation.
+    def claim_focus(self):
+        """Best-effort request to focus the window (Wayland may decline)."""
+        self.raise_()
+        self.activateWindow()
+
+    def push_to_clipboard(self, text: str):
+        """Push a scanned payload, deferring the write if Wayland needs focus."""
+        if not self.config.clipboard.push_to_clipboard:
+            self._clear_pending_clipboard_push()
+            return
+        self._pending_clipboard_push = text
+        self.clipboard_verify_timer.stop()
+        self._attempt_clipboard_push(text)
+
+    def _clear_pending_clipboard_push(self):
+        self._pending_clipboard_push = None
+        self.clipboard_verify_timer.stop()
+
+    def _confirm_clipboard_push(self, text: str):
         self._last_clipboard_text = text
-        clipboard.setText(text)
-        self._last_clipboard_text = clipboard.text()
+        self._clear_pending_clipboard_push()
+
+    def _attempt_clipboard_push(self, text: str):
+        if (
+            not self.config.clipboard.push_to_clipboard
+            or self._pending_clipboard_push != text
+            or text != self.data
+            or not self.can_push_to_clipboard()
+        ):
+            return
+        self._copy_to_clipboard_safely(text)
+        self.clipboard_verify_timer.start()
+
+    def verify_clipboard_push(self):
+        """Confirm a clipboard write after Wayland cancellation has settled."""
+        pending = self._pending_clipboard_push
+        if (
+            self.closing
+            or pending is None
+            or pending != self.data
+            or not self.config.clipboard.push_to_clipboard
+        ):
+            self._clear_pending_clipboard_push()
+            return
+        if not self.can_push_to_clipboard():
+            return
+        if self.paste_from_clipboard() == pending:
+            self._confirm_clipboard_push(pending)
+
+    def _copy_to_clipboard_safely(self, text: str):
+        # QClipboard must only be touched from the GUI thread.
+        try:
+            self.copy_to_clipboard(text)
+        except Exception as e:
+            print(e)
+
+    def copy_to_clipboard(self, text: str):
+        self._writing_clipboard = True
+        try:
+            self.qapplication.clipboard().setText(text)
+        finally:
+            self._writing_clipboard = False
 
     def paste_from_clipboard(self) -> str:
         return self.qapplication.clipboard().text()

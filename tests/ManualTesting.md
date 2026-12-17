@@ -22,13 +22,17 @@
 - [ ] scan with `clipboard.push_to_clipboard` set to `false` in the config file leaves clipboard unchanged
 - [ ] external clipboard change with `clipboard.update_from_clipboard` set to `false` is ignored
 - [ ] clearing clipboard or copying non-text does not clear QR data
-- [ ] copy externally while app is unfocused, then refocus app
-    - [ ] QR data updates to copied text
 - [ ] manually edit QR text, switch away and back without clipboard change
     - [ ] manual edit is not overwritten by stale clipboard
-- [ ] Wayland: copy externally, unfocus app, scan a QR code
-    - [ ] QR data stays on scanned data (no rapid switching)
-    - [ ] focusing app does not overwrite scanned data with old clipboard
+- unfocus app, scan a new QR code
+    - [ ] app window requests focus
+- Wayland: unfocus app, scan without external clipboard change, then refocus
+    - [x] scanned data is pushed to clipboard and retained
+- Wayland: unfocus app, copy externally without scanning, then refocus
+    - [x] QR data adopts newly copied clipboard text
+- Wayland: unfocus app, copy externally, scan a QR code on a system where it can't claim focus
+    - [x] QR data stays on scanned data
+    - [x] focusing app replaces clipboard with scanned data
 
 ## Settings Sidebar
 
