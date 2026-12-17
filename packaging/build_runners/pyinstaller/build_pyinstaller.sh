@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 ## Performs the PyInstaller build in a temporary directory
 
 ## On Windows, run this script using MINGW-Bash
@@ -80,9 +81,8 @@ if [ $USE_VENV -eq 1 ];then
     else
         source $PY_VENV_DIR/bin/activate
     fi
-    PYTHON=python
 fi
-$PYTHON -m pip install -r $PROJ_DIR/requirements-dev.txt
+python -m pip install -r $PROJ_DIR/requirements-dev.txt
 
 # Generate requirements using get_python_deps.sh
 # and install them in venv
@@ -96,7 +96,7 @@ $GET_PYTHON_DEPS
 { echo "# $(date '+%Y-%m-%d %H:%M:%S')"; cat $REQS_AUTO; } > script.tmp && mv script.tmp $REQS_AUTO
 
 # Build with PyInstaller
-IPFS_TK_MODE=EMBEDDED WALYTIS_BETA_API_TYPE=WALYTIS_BETA_DIRECT_API $PYTHON packaging/build_runners/pyinstaller/build_pyinstaller.py
+IPFS_TK_MODE=EMBEDDED WALYTIS_BETA_API_TYPE=WALYTIS_BETA_DIRECT_API python packaging/build_runners/pyinstaller/build_pyinstaller.py
 
 echo $tempdir/dist
 cp -r $tempdir/dist/* $PROJ_DIR/dist/

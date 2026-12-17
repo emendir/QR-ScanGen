@@ -15,7 +15,7 @@ FLATPAK_BUILD_DIR_X86=$SCRIPT_DIR/build-dir-x86
 FLATPAK_STATE_DIR=$SCRIPT_DIR/.flatpak-builder
 FLATPAK_REPO_DIR="${FLATPAK_REPO_DIR:-}"
 
-PYTHON="${PYTHON:-$(which python)}"
+PYTHON="${PYTHON:-$(command -v python || command -v python3)}"
 echo "PYTHON"
 echo $PYTHON
 
@@ -43,6 +43,11 @@ echo "Project: $APP_NAME"
 echo "Version: $APP_VERSION"
 set -euo pipefail
 
+# Nix sets SOURCE_DATE_EPOCH to 1980-01-01. flatpak build-export honors it,
+# producing commits older than previously installed builds, which flatpak
+# refuses to install/update ("Update is older than current version").
+unset SOURCE_DATE_EPOCH
+
 if [ -z $FLATPAK_REPO_DIR ];then
   echo 'Please define `FLATPAK_REPO_DIR`'
 exit 1
@@ -51,6 +56,16 @@ fi
 if ! [ -e $FLATPAK_REPO_DIR ]; then
     echo "FLATPAK_REPO_DIR non-existent: $FLATPAK_REPO_DIR"
     exit 1
+fi
+
+if ! [ -w "$FLATPAK_REPO_DIR" ]; then
+    echo "FLATPAK_REPO_DIR is not writable: $FLATPAK_REPO_DIR" >&2
+    exit 1
+fi
+
+if [ -z "$PYTHON" ]; then
+  echo 'Could not find a Python interpreter. Run this inside `nix develop` or activate a virtual environment.'
+  exit 1
 fi
 
 if ! [ -e $DIST_DIR ]; then
@@ -89,10 +104,10 @@ fi
 mkdir -p $MANIFEST_GEN_DIR
 
 export PY_VENV_DIR=$(mktemp -d)
-$PYTHON -m pip install -r $PROJ_DIR/requirements-dev.txt
-
 $PYTHON -m virtualenv $PY_VENV_DIR
 source $PY_VENV_DIR/bin/activate
+
+python -m pip install -r $PROJ_DIR/requirements-dev.txt
 
 # generate $REQS_AUTO file with python dependencies
 $GET_PYTHON_DEPS
@@ -100,7 +115,7 @@ $GET_PYTHON_DEPS
 # Generate Flatpak modules from requirements files
 PYVER="${PYTHON_VERSION//./}"
 PY_REQS_MANIFEST=$MANIFEST_GEN_DIR/python3-modules-auto.yml
-$PYTHON -m req2flatpak --requirements-file $REQS_AUTO --target-platforms $PYVER-x86_64 $PYVER-aarch64 -o $PY_REQS_MANIFEST
+python -m req2flatpak --requirements-file $REQS_AUTO --target-platforms $PYVER-x86_64 $PYVER-aarch64 -o $PY_REQS_MANIFEST
 
 # flatpak_pip_generator \
 #     --requirements-file "$REQS_AUTO" \
