@@ -7,11 +7,13 @@ import webbrowser
 import qrcode
 from PyQt6 import QtGui
 from PyQt6.QtCore import (
+    QSize,
     QRunnable,
     QSignalBlocker,
     QThread,
     QThreadPool,
     QTimer,
+    Qt,
 )
 from PyQt6.QtGui import QImage, QImageReader, QPixmap
 from PyQt6.QtMultimedia import (
@@ -23,16 +25,19 @@ from PyQt6.QtMultimedia import (
 )
 from PyQt6.QtWidgets import (
     QApplication,
+    QDockWidget,
     QFileDialog,
     QMainWindow,
     QMessageBox,
     QRadioButton,
+    QToolButton,
 )
 from PyQt6.uic import loadUiType
 
 from .config import Config
 from .frame_worker import FrameWorker, build_display, decode_image
 from .imaging import qr_matrix_to_qimage, build_qr_code
+from .settings_panel import SettingsPanel, get_gear_icon
 from .wifi_utils import connect_to_wifi_dbus, connect_to_wifi_pywifi
 
 if __file__ and os.path.exists(__file__):
@@ -121,6 +126,7 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         )
         self.setWindowIcon(QtGui.QIcon(os.path.join(bundle_dir, "Icon.svg")))
         self.setWindowTitle("QR ScanGen")
+        self._setup_settings_dock()
         self.text_txbx.textChanged.connect(self.text_changed)
         self.qr_code_lbl.mousePressEvent = self.save_qr_file
         self.save_qr_btn.clicked.connect(self.save_qr_file)
@@ -186,14 +192,13 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         # Wayland when the window is activated).
         self._last_clipboard_text: str | None = None
         self._clipboard_activation_connected = False
+        self._clipboard_data_connected = False
         self.clipboard_sync_timer = QTimer(self)
         self.clipboard_sync_timer.setSingleShot(True)
         self.clipboard_sync_timer.setInterval(CLIPBOARD_ACTIVATION_DELAY_MS)
         self.clipboard_sync_timer.timeout.connect(self.sync_from_clipboard)
         if self.config.clipboard.update_from_clipboard:
-            self.qapplication.clipboard().dataChanged.connect(
-                self.sync_from_clipboard
-            )
+            self._ensure_clipboard_connection()
             self.sync_from_clipboard()
         self.text_txbx.setFocus()
 
@@ -215,6 +220,109 @@ class ScanGen(QMainWindow, Ui_MainWindow):
             self.stop_camera()
         else:
             self.search_for_cameras()
+
+    # ------------------------------------------------------------------
+    # Settings sidebar
+    # ------------------------------------------------------------------
+
+    def _setup_settings_dock(self):
+        """Create the hidden-by-default settings dock and its toggle button."""
+        self.settings_dock = QDockWidget("Settings", self)
+        self.settings_dock.setObjectName("settingsDock")
+        self.settings_dock.setFeatures(
+            QDockWidget.DockWidgetFeature.DockWidgetClosable
+            | QDockWidget.DockWidgetFeature.DockWidgetMovable
+        )
+        self.settings_panel = SettingsPanel(
+            self.config, self.settings_dock
+        )
+        self.settings_dock.setWidget(self.settings_panel)
+        self.addDockWidget(
+            Qt.DockWidgetArea.RightDockWidgetArea, self.settings_dock
+        )
+        self.settings_dock.hide()
+
+        self.settings_panel.clipboard_changed.connect(
+            self.on_settings_clipboard_changed
+        )
+        self.settings_panel.camera_settings_changed.connect(
+            self.on_settings_camera_changed
+        )
+        self.settings_panel.settings_reset.connect(
+            self.on_settings_reset
+        )
+
+        self.settings_toggle_button = QToolButton(self)
+        self.settings_toggle_button.setCheckable(True)
+        self.settings_toggle_button.setAutoRaise(True)
+        self.settings_toggle_button.setToolTip("Settings")
+        self.settings_toggle_button.setIconSize(QSize(22, 22))
+        gear_icon = get_gear_icon()
+        if gear_icon.isNull():
+            self.settings_toggle_button.setText("⚙")
+            self.settings_toggle_button.setToolButtonStyle(
+                Qt.ToolButtonStyle.ToolButtonTextOnly
+            )
+            font = self.settings_toggle_button.font()
+            if font.pointSize() > 0:
+                font.setPointSize(font.pointSize() + 3)
+            else:
+                font.setPixelSize(18)
+            self.settings_toggle_button.setFont(font)
+        else:
+            self.settings_toggle_button.setIcon(gear_icon)
+        self.settings_toggle_button.clicked.connect(
+            self.set_settings_dock_visible
+        )
+        self.menubar.setCornerWidget(
+            self.settings_toggle_button, Qt.Corner.TopRightCorner
+        )
+        self.settings_dock.visibilityChanged.connect(
+            self.on_settings_dock_visibility_changed
+        )
+
+    def set_settings_dock_visible(self, visible: bool):
+        self.settings_dock.setVisible(bool(visible))
+
+    def on_settings_dock_visibility_changed(self, visible: bool):
+        if hasattr(self, "settings_toggle_button"):
+            with QSignalBlocker(self.settings_toggle_button):
+                self.settings_toggle_button.setChecked(visible)
+
+    def refresh_settings_panel(
+        self, cameras: list[CameraInfo] | None = None
+    ):
+        """Sync the settings panel with current cameras / active camera."""
+        if not hasattr(self, "settings_panel"):
+            return
+        if cameras is None:
+            cameras = self.list_cameras()
+        available = [(cam.key, cam.name) for cam in cameras]
+        active_id = (
+            self.current_camera_info.key
+            if self.current_camera_info
+            else None
+        )
+        self.settings_panel.update_cameras(available, active_id)
+
+    def on_settings_clipboard_changed(self):
+        self._ensure_clipboard_connection()
+
+    def on_settings_camera_changed(self):
+        self.search_for_cameras()
+
+    def on_settings_reset(self):
+        self._ensure_clipboard_connection()
+        enabled = self.config.ui.scanner_enabled
+        with QSignalBlocker(self.enable_scanner_chckbx):
+            self.enable_scanner_chckbx.setChecked(enabled)
+        if enabled:
+            self.search_for_cameras()
+        else:
+            self.scanner_video_lbl.clear()
+            self.stop_camera()
+            self.refresh_settings_panel()
+        self.settings_panel.refresh_from_config()
 
     # ------------------------------------------------------------------
     # Text and QR code generation
@@ -297,6 +405,7 @@ class ScanGen(QMainWindow, Ui_MainWindow):
 
         self.update_camera_list(cameras)
         self.start_camera(self.current_camera_info)
+        self.refresh_settings_panel(cameras)
 
     def change_camera(self):
         """Eventhandler for user selecting a camera radio button"""
@@ -304,6 +413,7 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         self.current_camera_info = button.camera_info
 
         self.start_camera(self.current_camera_info)
+        self.refresh_settings_panel()
 
         self.enable_scanner_chckbx.setChecked(True)
 
@@ -647,6 +757,17 @@ class ScanGen(QMainWindow, Ui_MainWindow):
         self.worker_thread.quit()
         self.worker_thread.wait(2000)
         QThreadPool.globalInstance().waitForDone(1000)
+
+    def _ensure_clipboard_connection(self):
+        """Connect clipboard change notifications if not connected yet."""
+        if (
+            self.config.clipboard.update_from_clipboard
+            and not self._clipboard_data_connected
+        ):
+            self.qapplication.clipboard().dataChanged.connect(
+                self.sync_from_clipboard
+            )
+            self._clipboard_data_connected = True
 
     def copy_to_clipboard(self, text: str):
         clipboard = self.qapplication.clipboard()

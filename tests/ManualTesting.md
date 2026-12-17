@@ -26,3 +26,23 @@
     - [ ] QR data updates to copied text
 - [ ] manually edit QR text, switch away and back without clipboard change
     - [ ] manual edit is not overwritten by stale clipboard
+
+## Settings Sidebar
+
+- [ ] gear button toggles the Settings dock; dock is hidden on startup
+- [ ] closing the dock via its close button unchecks the gear button
+- [ ] clipboard checkboxes apply immediately and persist across restart
+    - [ ] unchecking "Update from clipboard" ignores external clipboard changes
+    - [ ] re-checking "Update from clipboard" resumes clipboard updates
+    - [ ] unchecking "Push scanned data to clipboard" leaves clipboard unchanged
+- [ ] switch-to-new-cams combo applies to newly attached cameras and persists
+- [ ] drag-reorder startup priority persists and changes startup selection
+- [ ] drag camera within Preferred changes rank N..1 and persists
+- [ ] drag unrated camera into Preferred promotes it at drop rank
+- [ ] drag preferred camera into No preference demotes it to 0
+- [ ] cannot drop a camera above the first pinned header; headers cannot be dragged
+- [ ] offline marker appears/disappears live on hot-plug/unplug
+- [ ] newly attached camera appears in No preference section live
+- [ ] Forget is disabled for the active camera, works for other/disconnected entries
+- [ ] reset to defaults asks for confirmation, restores defaults, and refreshes UI/cameras
+- [ ] restart persists all settings

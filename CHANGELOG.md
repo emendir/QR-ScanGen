@@ -1,6 +1,7 @@
 ## Unreleased
 
 - Feature: persist clipboard flags, camera preferences, scanner state and window geometry to the XDG config directory
+- Feature: hideable settings sidebar to edit clipboard, startup priority, new-camera switching, camera preferences, and forget known cameras
 
 ## v2.2.0 (2026-08-21)
 

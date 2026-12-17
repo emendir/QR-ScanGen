@@ -174,6 +174,14 @@ class Config:
         except Exception as e:
             print(f"Could not write config ({self.path}): {e}")
 
+    def reset_to_defaults(self):
+        """Restore all settings to their defaults, keeping the file path."""
+        defaults = Config()
+        self.clipboard = defaults.clipboard
+        self.cameras = defaults.cameras
+        self.ui = defaults.ui
+        self.version = defaults.version
+
     # ------------------------------------------------------------------
     # Camera bookkeeping
     # ------------------------------------------------------------------
